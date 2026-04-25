@@ -24,7 +24,7 @@ CI runs the same suite against Python 3.11, 3.12, and 3.13 on every push and pul
 
 ## Pull requests
 
-1. Branch from `master`.
+1. Branch from `main`.
 2. Add or update tests for any behavior change.
 3. Keep commits focused. Subject lines follow `type: short summary` (e.g. `fix:`, `feat:`, `docs:`, `refactor:`, `chore:`).
 4. CI must pass before review.
