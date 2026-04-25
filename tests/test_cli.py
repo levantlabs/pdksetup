@@ -1,0 +1,435 @@
+from click.testing import CliRunner
+
+from pdksetup.cli import main
+from pdksetup.updater import UpdateResult
+
+
+def test_help_exits_zero():
+    result = CliRunner().invoke(main, ["--help"])
+    assert result.exit_code == 0
+
+
+def test_install_unknown_pdk_exits_nonzero():
+    result = CliRunner().invoke(main, ["install", "notarealpdk"])
+    assert result.exit_code != 0
+    assert "Unknown PDK" in result.output
+
+
+def test_status_shows_all_pdks(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    result = CliRunner().invoke(main, ["status"])
+    assert result.exit_code == 0
+    for pdk in (
+        "sky130",
+        "gf180mcu",
+        "ihp_sg13g2",
+        "sky90fd",
+        "icsprout55",
+        "icps_minifab",
+        "siepic_ebeam",
+    ):
+        assert pdk in result.output
+
+
+def test_status_flags_experimental_pdks(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    result = CliRunner().invoke(main, ["status"])
+    assert "EXPERIMENTAL" in result.output
+
+
+def test_status_single_pdk_filters(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    result = CliRunner().invoke(main, ["status", "sky130"])
+    assert result.exit_code == 0
+    assert "sky130" in result.output
+    assert "ihp_sg13g2" not in result.output
+
+
+def test_status_unknown_pdk_errors(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    result = CliRunner().invoke(main, ["status", "notreal"])
+    assert result.exit_code != 0
+    assert "Unknown PDK" in result.output
+
+
+def test_config_show(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    result = CliRunner().invoke(main, ["config", "show"])
+    assert result.exit_code == 0
+    assert "pdk_root" in result.output
+
+
+def test_config_set(mocker, tmp_path):
+    mocker.patch("pdksetup.config.CONFIG_PATH", tmp_path / "config.toml")
+    result = CliRunner().invoke(main, ["config", "set", "pdk_root", "/tmp/test"])
+    assert result.exit_code == 0
+
+
+def test_install_all_filters_experimental_when_flag_given(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    mock_volare = mocker.patch("pdksetup.cli.VolareInstaller")
+    mock_custom = mocker.patch("pdksetup.cli.CustomInstaller")
+    mocker.patch("pdksetup.cli.State")
+
+    mock_volare.return_value.install.return_value = "v1.0.0"
+    mock_custom.return_value.install.return_value = "v1.0.0"
+
+    result = CliRunner().invoke(main, ["install", "--all", "--skip-experimental"])
+    assert result.exit_code == 0
+
+    # Extract first-positional arg (pdk name) from each custom install call
+    custom_names = [
+        call.args[0]
+        for call in mock_custom.return_value.install.call_args_list
+        if call.args
+    ]
+    assert "sky90fd" not in custom_names
+    assert "icsprout55" not in custom_names
+    # ihp_sg13g2 (now a custom-strategy PDK) is fabricatable + non-experimental,
+    # so it must be in the install set.
+    assert "ihp_sg13g2" in custom_names
+
+    volare_names = [
+        call.args[0]
+        for call in mock_volare.return_value.install.call_args_list
+        if call.args
+    ]
+    assert "sky130" in volare_names
+    assert "gf180mcu" in volare_names
+
+
+def test_check_updates_shows_update_available(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    mocker.patch("pdksetup.cli.State.is_installed", return_value=True)
+    mocker.patch("pdksetup.cli.State.list_installed", return_value=["ihp_sg13g2"])
+    mocker.patch(
+        "pdksetup.cli.Updater.check",
+        return_value=UpdateResult(
+            pdk_name="ihp_sg13g2",
+            installed="v0.1.0",
+            latest="v0.2.0",
+            update_available=True,
+        ),
+    )
+    result = CliRunner().invoke(main, ["check-updates"])
+    assert result.exit_code == 0
+    assert "update available" in result.output.lower()
+
+
+def test_config_set_unknown_key_errors(mocker, tmp_path):
+    mocker.patch("pdksetup.config.CONFIG_PATH", tmp_path / "config.toml")
+    result = CliRunner().invoke(main, ["config", "set", "bogus", "x"])
+    assert result.exit_code != 0
+
+
+def test_install_version_with_non_volare_errors(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    result = CliRunner().invoke(
+        main, ["install", "ihp_sg13g2", "--version", "v0.2.0"]
+    )
+    assert result.exit_code != 0
+    assert "--version only supported for volare" in result.output
+
+
+def test_install_prints_runtime_tools_on_success(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    mock_custom = mocker.patch("pdksetup.cli.CustomInstaller")
+    mock_custom.return_value.install.return_value = "v0.2.0"
+    mocker.patch("pdksetup.cli.State")
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    # Runtime tools for IHP include klayout and ngspice
+    assert "klayout" in result.output
+    assert "ngspice" in result.output
+    assert "Runtime tools" in result.output
+
+
+def test_install_marks_runtime_tool_present(mocker, tmp_path):
+    """When shutil.which finds the tool, output shows ✓ and the path."""
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    mock_custom = mocker.patch("pdksetup.cli.CustomInstaller")
+    mock_custom.return_value.install.return_value = "v0.2.0"
+    mocker.patch("pdksetup.cli.State")
+    # Pretend every tool is present at a fake path
+    mocker.patch(
+        "pdksetup.cli.check_runtime_tools",
+        side_effect=lambda tools: [(t, f"/usr/bin/{t}") for t in tools],
+    )
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    assert "✓" in result.output
+    assert "/usr/bin/ngspice" in result.output
+    assert "not found" not in result.output
+
+
+def test_install_marks_runtime_tool_missing_with_hint(mocker, tmp_path):
+    """When a tool isn't on PATH, output shows ✗ and an install hint."""
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    mock_custom = mocker.patch("pdksetup.cli.CustomInstaller")
+    mock_custom.return_value.install.return_value = "v0.2.0"
+    mocker.patch("pdksetup.cli.State")
+    # Pretend no runtime tools are installed
+    mocker.patch(
+        "pdksetup.cli.check_runtime_tools",
+        side_effect=lambda tools: [(t, None) for t in tools],
+    )
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    assert "✗" in result.output
+    assert "not found" in result.output
+    # ngspice has a hint in RUNTIME_TOOL_HINTS
+    assert "apt install ngspice" in result.output
+    # User-facing disclaimer that missing tools don't block install
+    assert "don't block the install" in result.output
+
+
+def test_check_updates_not_installed_pdk_shows_not_installed(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    # Don't mark anything installed
+    mocker.patch("pdksetup.cli.State.is_installed", return_value=False)
+    check_spy = mocker.patch("pdksetup.cli.Updater.check")
+
+    result = CliRunner().invoke(main, ["check-updates", "sky130"])
+    assert result.exit_code == 0
+    assert "not installed" in result.output
+    check_spy.assert_not_called()
+
+
+def test_install_all_excludes_simulation_by_default(mocker, tmp_path):
+    """`pdk install --all` must NOT install simulation-only PDKs without --include-simulation."""
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    mock_volare = mocker.patch("pdksetup.cli.VolareInstaller")
+    mock_custom = mocker.patch("pdksetup.cli.CustomInstaller")
+    mocker.patch("pdksetup.cli.State")
+    mock_volare.return_value.install.return_value = "v"
+    mock_custom.return_value.install.return_value = "sha"
+
+    result = CliRunner().invoke(main, ["install", "--all"])
+    assert result.exit_code == 0, result.output
+    installed_custom = [
+        c.args[0] for c in mock_custom.return_value.install.call_args_list
+    ]
+    assert "asap7" not in installed_custom
+    assert "asap5" not in installed_custom
+    assert "freepdk45" not in installed_custom
+    # fabricatable customs still go through
+    assert "icps_minifab" in installed_custom
+
+
+def test_install_all_with_include_simulation_includes_sim_pdks(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    mocker.patch("pdksetup.cli.VolareInstaller")
+    mock_custom = mocker.patch("pdksetup.cli.CustomInstaller")
+    mocker.patch("pdksetup.cli.State")
+    mock_custom.return_value.install.return_value = "sha"
+
+    result = CliRunner().invoke(main, ["install", "--all", "--include-simulation"])
+    assert result.exit_code == 0, result.output
+    installed_custom = [
+        c.args[0] for c in mock_custom.return_value.install.call_args_list
+    ]
+    assert "asap7" in installed_custom
+    assert "asap5" in installed_custom
+    assert "freepdk45" in installed_custom
+
+
+def test_status_flags_simulation_pdks(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    result = CliRunner().invoke(main, ["status"])
+    assert result.exit_code == 0, result.output
+    assert "SIMULATION" in result.output
+    assert "asap7" in result.output
+
+
+def test_install_single_simulation_pdk_works_without_flag(mocker, tmp_path):
+    """`pdk install asap7` (single arg) should work — the flag only gates --all."""
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    mock_custom = mocker.patch("pdksetup.cli.CustomInstaller")
+    mocker.patch("pdksetup.cli.State")
+    mock_custom.return_value.install.return_value = "sha"
+    result = CliRunner().invoke(main, ["install", "asap7"])
+    assert result.exit_code == 0, result.output
+    assert mock_custom.return_value.install.called
+
+
+def test_here_flag_uses_cwd_as_pdk_root(monkeypatch, tmp_path):
+    """--here should install into the current working directory."""
+    monkeypatch.delenv("PDK_ROOT", raising=False)
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["status", "--here"])
+    assert result.exit_code == 0, result.output
+    assert f"Scanning: {tmp_path}" in result.output
+
+
+def test_here_flag_overrides_pdk_root_flag(monkeypatch, tmp_path):
+    """--here should take precedence over --pdk-root /elsewhere."""
+    monkeypatch.delenv("PDK_ROOT", raising=False)
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(
+        main, ["status", "--pdk-root", "/tmp/somewhere_else", "--here"]
+    )
+    assert result.exit_code == 0, result.output
+    assert f"Scanning: {tmp_path}" in result.output
+    assert "somewhere_else" not in result.output
+
+
+def test_status_prints_scanning_header(mocker, tmp_path):
+    """status should show which pdk_root it's reading from."""
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    result = CliRunner().invoke(main, ["status"])
+    assert result.exit_code == 0
+    assert "Scanning:" in result.output
+    assert str(tmp_path) in result.output
+
+
+def test_status_hints_when_nothing_installed(mocker, tmp_path):
+    """When no PDKs are installed at the resolved root, show re-point hints."""
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    result = CliRunner().invoke(main, ["status"])
+    assert result.exit_code == 0
+    assert "No installs recorded" in result.output
+    assert "--pdk-root" in result.output
+    assert "PDK_ROOT=" in result.output
+
+
+def test_check_updates_prints_scanning_header(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    result = CliRunner().invoke(main, ["check-updates"])
+    assert result.exit_code == 0
+    assert "Scanning:" in result.output
+    assert str(tmp_path) in result.output
+
+
+def test_config_flag_uses_custom_config_path_for_set(tmp_path):
+    """`pdk config set --config PATH` must write to PATH, not to ~/.config."""
+    custom = tmp_path / "custom.toml"
+    result = CliRunner().invoke(
+        main,
+        ["config", "set", "pdk_root", "/opt/demo", "--config", str(custom)],
+    )
+    assert result.exit_code == 0, result.output
+    assert custom.exists()
+    assert "/opt/demo" in custom.read_text()
+    assert str(custom) in result.output  # echoed in the success message
+
+
+def test_config_flag_uses_custom_config_path_for_show(tmp_path, monkeypatch):
+    """`pdk config show --config PATH` must read PATH."""
+    custom = tmp_path / "custom.toml"
+    custom.write_text('[pdksetup]\npdk_root = "/from/custom"\n')
+    # Strip env so only the config file drives the result
+    monkeypatch.delenv("PDK_ROOT", raising=False)
+    monkeypatch.delenv("VOLARE_ROOT", raising=False)
+
+    result = CliRunner().invoke(main, ["config", "show", "--config", str(custom)])
+    assert result.exit_code == 0, result.output
+    assert "/from/custom" in result.output
+    assert str(custom) in result.output  # "config file = ..." line
+
+
+def test_config_flag_is_honored_before_subcommand_too(tmp_path, monkeypatch):
+    """`pdk --config PATH config show` (group placement) must also work."""
+    custom = tmp_path / "custom.toml"
+    custom.write_text('[pdksetup]\npdk_root = "/from/group"\n')
+    monkeypatch.delenv("PDK_ROOT", raising=False)
+
+    result = CliRunner().invoke(main, ["--config", str(custom), "config", "show"])
+    assert result.exit_code == 0, result.output
+    assert "/from/group" in result.output
+
+
+def test_pdk_root_accepted_after_subcommand(tmp_path):
+    """--pdk-root must work when placed after the subcommand, not just before."""
+    custom_root = tmp_path / "after"
+    result = CliRunner().invoke(
+        main, ["config", "show", "--pdk-root", str(custom_root)]
+    )
+    assert result.exit_code == 0, result.output
+    assert str(custom_root) in result.output
+
+
+def test_pdk_root_accepted_before_subcommand(tmp_path):
+    """--pdk-root must keep working in the original group-level position."""
+    custom_root = tmp_path / "before"
+    result = CliRunner().invoke(
+        main, ["--pdk-root", str(custom_root), "config", "show"]
+    )
+    assert result.exit_code == 0, result.output
+    assert str(custom_root) in result.output
+
+
+def test_pdk_root_on_subcommand_wins_over_group(tmp_path):
+    """When given in both places, the subcommand value wins."""
+    group_root = tmp_path / "group"
+    sub_root = tmp_path / "sub"
+    result = CliRunner().invoke(
+        main,
+        [
+            "--pdk-root", str(group_root),
+            "config", "show",
+            "--pdk-root", str(sub_root),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert str(sub_root) in result.output
+    assert str(group_root) not in result.output

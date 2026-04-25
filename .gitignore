@@ -1,0 +1,13 @@
+.venv/
+*.egg-info/
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+build/
+
+# Local sandbox / scratch area for manual testing
+pdk_test/
+
+# Editor / agent tooling local config
+.claude/

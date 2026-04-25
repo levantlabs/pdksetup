@@ -1,0 +1,32 @@
+# pdksetup example configuration
+#
+# This file shows every supported key. Copy it somewhere and edit:
+#
+#   cp examples/config.toml ~/.config/pdksetup/config.toml   # default location
+#   cp examples/config.toml /opt/pdks/mypdkconf.toml         # anywhere else
+#
+# If you put the file somewhere other than the default location, pass it with
+# --config on every pdk invocation:
+#
+#   pdk --config /opt/pdks/mypdkconf.toml install sky130
+#   pdk install sky130 --config /opt/pdks/mypdkconf.toml
+#
+# Values here are used only as the *lowest* layer of config resolution. A
+# PDK_ROOT / VOLARE_ROOT env var or a --pdk-root CLI flag will still override
+# the values below.
+#
+# Both paths support ~ for the user's home directory and $VAR / ${VAR} for
+# environment variables — they're expanded at load time, not stored literally.
+# Relative paths are resolved against the current working directory at load
+# time, so prefer absolute paths here if you want portability.
+
+[pdksetup]
+
+# Where PDKs get installed. Each PDK becomes a subdirectory (e.g.
+# /opt/pdks/sky130A/, /opt/pdks/ihp_sg13g2/, etc.). Magic, Xschem, OpenROAD
+# and other EDA tools read PDK_ROOT from the environment — keep them in sync.
+pdk_root = "~/pdk_test/"
+
+# Where volare stores its per-version package cache (sky130 and gf180mcu only).
+# Kept separate from pdk_root so volare can share its cache across users.
+volare_root = "~/pdk_volare"
