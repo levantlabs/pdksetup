@@ -1,6 +1,6 @@
 # PDK Setup
 
-A CLI tool for installing and managing open-source fabricatable Process Design Kits (PDKs).
+A CLI tool for installing and managing 10 open-source Process Design Kits (PDKs): 7 fabricatable PDKs (which can produce real silicon) plus 3 simulation-only / predictive PDKs (for flow development, PPA studies, and education).
 
 ## Quick Start
 
@@ -11,7 +11,7 @@ pip install -e .
 pdk install --all
 ```
 
-**Recommended for SKY130, GF180MCU, and IHP SG13G2:** Use [IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS), a Docker image that ships all three with their full EDA tool stacks pre-installed. This tool complements it by covering the remaining PDKs and providing unified status/update commands across all seven.
+**Recommended for SKY130, GF180MCU, and IHP SG13G2:** Use [IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS), a Docker image that ships all three with their full EDA tool stacks pre-installed. This tool complements it by covering the remaining PDKs and providing unified status/update commands across all ten (seven fabricatable plus three simulation-only).
 
 ---
 
@@ -147,7 +147,7 @@ After each successful install the CLI prints the runtime tools needed to use the
 Show installation status for every known PDK, or for one specific PDK. Experimental PDKs are flagged in a separate column.
 
 ```bash
-pdk status                # table of all 7 PDKs
+pdk status                # table of all 10 PDKs (fabricatable + simulation)
 pdk status sky130         # just one row
 ```
 
