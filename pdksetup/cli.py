@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -102,6 +104,42 @@ def _missing_post_install_artifacts(pdk: PDKEntry, dest: Path) -> list[str]:
 
 def _post_install_label(pdk: PDKEntry) -> str:
     return pdk.post_install_label or "post-install artifacts"
+
+
+def _find_build_tool(pdk: PDKEntry) -> str | None:
+    """First tool from post_install_build_requires found on PATH, if any."""
+    return next(
+        (t for t in pdk.post_install_build_requires if shutil.which(t)), None
+    )
+
+
+def _run_post_install_build(pdk: PDKEntry, dest: Path) -> None:
+    """Build the PDK's post-install artifacts if a required tool is on PATH.
+
+    Silently skips when no tool from post_install_build_requires is found
+    (the post-install note then guides the user). Build failures warn but
+    never block the install — success is judged afterwards by re-checking
+    the artifacts, not by trusting the exit code alone.
+    """
+    tool = _find_build_tool(pdk)
+    if pdk.post_install_build_requires and tool is None:
+        return
+    label = _post_install_label(pdk)
+    console.print(f"Compiling {label}" + (f" (using {tool})..." if tool else "..."))
+    cwd = dest / pdk.post_install_build_cwd if pdk.post_install_build_cwd else dest
+    try:
+        proc = subprocess.run(list(pdk.post_install_build_cmd), cwd=cwd)
+    except OSError as exc:
+        console.print(
+            f"[yellow]Warning:[/yellow] could not run the {label} build "
+            f"({exc}); follow the manual steps below."
+        )
+        return
+    if proc.returncode != 0:
+        console.print(
+            f"[yellow]Warning:[/yellow] {label} build exited with code "
+            f"{proc.returncode}; follow the manual steps below."
+        )
 
 
 def _pdk_flags(pdk: PDKEntry, *, installed: bool, pdk_root: Path) -> str:
@@ -208,11 +246,19 @@ def _install_and_record(
     _print_runtime_tools(pdk)
     if pdk.post_install_note:
         dest = Path(config.pdk_root) / pdk.name
-        # No declared artifacts means we can't verify — always show the note.
-        missing = not pdk.post_install_artifacts or _missing_post_install_artifacts(
-            pdk, dest
-        )
-        stale = not missing and _post_install_artifacts_stale(pdk, dest)
+
+        def _artifact_state() -> tuple[bool, bool]:
+            # No declared artifacts means we can't verify — treat as missing
+            # so the note is always shown.
+            m = not pdk.post_install_artifacts or bool(
+                _missing_post_install_artifacts(pdk, dest)
+            )
+            return m, (not m and _post_install_artifacts_stale(pdk, dest))
+
+        missing, stale = _artifact_state()
+        if (missing or stale) and pdk.post_install_build_cmd:
+            _run_post_install_build(pdk, dest)
+            missing, stale = _artifact_state()
         note = pdk.post_install_note.format(dest=dest, root=Path(config.pdk_root))
         if missing or stale:
             console.print("")
@@ -225,8 +271,17 @@ def _install_and_record(
                 console.print(note)
             else:
                 console.print(f"[yellow]Note:[/yellow] {note}")
-        elif pdk.post_install_label:
-            console.print(f"  [green]✓[/green] {pdk.post_install_label}: compiled")
+        else:
+            if pdk.post_install_label:
+                console.print(
+                    f"  [green]✓[/green] {pdk.post_install_label}: compiled"
+                )
+            if pdk.post_install_ready_note:
+                console.print(
+                    pdk.post_install_ready_note.format(
+                        dest=dest, root=Path(config.pdk_root)
+                    )
+                )
     return installed_version
 
 

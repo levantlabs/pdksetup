@@ -35,6 +35,16 @@ class PDKEntry:
     # relative to pdk_root, created/repaired on every install so upstream
     # tooling that expects a specific layout resolves without user setup.
     post_install_links: tuple[tuple[str, str], ...] = ()
+    # Command that builds the artifacts, run automatically during install when
+    # the artifacts are missing or stale AND one of `post_install_build_requires`
+    # is on PATH. Runs with cwd = install dir / post_install_build_cwd.
+    # Build failures warn but never block the install.
+    post_install_build_cmd: tuple[str, ...] = ()
+    post_install_build_cwd: str | None = None
+    post_install_build_requires: tuple[str, ...] = ()
+    # Short hint printed when all artifacts exist (fresh) after an install —
+    # the "what now" for simulation setup. Supports {dest}/{root} placeholders.
+    post_install_ready_note: str | None = None
 
 
 # ngspice can only simulate SG13G2 MOSFETs, resistors, and varactors through
@@ -44,25 +54,42 @@ class PDKEntry:
 # clone is not sim-ready until the user compiles them once.
 IHP_OSDI_NOTE = """\
 ngspice simulation with this PDK needs compiled Verilog-A models (OSDI),
-which are not shipped with the PDK. To build them (one-time step):
+which are not shipped with the PDK. This tool compiles them for you during
+install as soon as an OpenVAF compiler is available. To set up:
 
-  1. Install OpenVAF-Reloaded (or OpenVAF) and put it on your PATH:
-     https://github.com/OpenVAF/OpenVAF-Reloaded
-  2. Compile the models with the PDK's own script:
-       cd {dest}/ihp-sg13g2/libs.tech/verilog-a
-       ./openvaf-compile-va.sh
-     This writes psp103.osdi, psp103_nqs.osdi, r3_cmc.osdi, and mosvar.osdi
-     into libs.tech/ngspice/osdi/, where the PDK's .spiceinit expects them.
+  1. Install OpenVAF-Reloaded — download the prebuilt archive for your
+     platform from the project's releases page:
+       https://github.com/OpenVAF/OpenVAF-Reloaded/releases
+       Linux:    openvaf-r-*-linux-x86_64.tar.gz
+       macOS:    openvaf-r-*-macos-aarch64.tar.gz (Apple Silicon)
+                 or openvaf-r-*-macos-x86_64.tar.gz (Intel)
+       Windows:  openvaf-r-*-windows-x86_64-ucrt.zip
+     Extract the WHOLE archive somewhere (e.g. ~/.local/opt) keeping bin/
+     and lib/ together, then symlink bin/openvaf-r into a directory on
+     PATH. On Linux the binary also needs the LLVM 21 runtime
+     (libLLVM.so.21.1): install your distro's libllvm21 package, or fetch
+     it from https://apt.llvm.org and drop it into the archive's lib/.
+  2. Re-run `pdk install ihp_sg13g2` — the models compile automatically.
+     (Manual alternative: cd {dest}/ihp-sg13g2/libs.tech/verilog-a and run
+     ./openvaf-compile-va.sh)
   3. Point ngspice at them (once per shell, or add to your shell profile):
        export PDK_ROOT={root}
        export PDK=ihp-sg13g2
      and copy or symlink {root}/ihp-sg13g2/libs.tech/ngspice/.spiceinit into
      your simulation directory or $HOME (ngspice only reads it from there).
-     The ihp-sg13g2 path is a symlink this tool maintains so upstream
-     tooling (.spiceinit, xschemrc, docs) resolves without changes.
 
 Until then, MOSFET/resistor/varactor simulation in ngspice will fail.
-Layout tools and HBT-only simulation (native VBIC) work without this step."""
+Layout tools and HBT-only simulation (native VBIC) work without this step.
+Heads-up: models built by openvaf-r use OSDI v0.4, which needs ngspice 44
+or newer — distro packages are often older (Ubuntu 24.04 ships ngspice-42)."""
+
+
+IHP_SIM_READY_NOTE = """\
+To simulate with ngspice:
+  export PDK_ROOT={root}
+  export PDK=ihp-sg13g2
+and copy or symlink {root}/ihp-sg13g2/libs.tech/ngspice/.spiceinit into your
+simulation directory or $HOME (ngspice only reads it from there)."""
 
 
 REGISTRY: list[PDKEntry] = [
@@ -111,6 +138,10 @@ REGISTRY: list[PDKEntry] = [
         post_install_label="OSDI models",
         post_install_sources=("ihp-sg13g2/libs.tech/verilog-a",),
         post_install_links=(("ihp-sg13g2", "ihp_sg13g2/ihp-sg13g2"),),
+        post_install_build_cmd=("bash", "openvaf-compile-va.sh"),
+        post_install_build_cwd="ihp-sg13g2/libs.tech/verilog-a",
+        post_install_build_requires=("openvaf-r", "openvaf"),
+        post_install_ready_note=IHP_SIM_READY_NOTE,
     ),
     PDKEntry(
         name="sky90fd",

@@ -120,6 +120,45 @@ def test_other_pdks_declare_no_links():
             assert pdk.post_install_links == ()
 
 
+def test_ihp_declares_auto_build():
+    by_name = {p.name: p for p in REGISTRY}
+    ihp = by_name["ihp_sg13g2"]
+    assert ihp.post_install_build_cmd == ("bash", "openvaf-compile-va.sh")
+    assert ihp.post_install_build_cwd == "ihp-sg13g2/libs.tech/verilog-a"
+    # Either compiler on PATH enables the build; openvaf-r preferred.
+    assert ihp.post_install_build_requires == ("openvaf-r", "openvaf")
+
+
+def test_ihp_note_gives_per_platform_openvaf_install_steps():
+    by_name = {p.name: p for p in REGISTRY}
+    note = by_name["ihp_sg13g2"].post_install_note
+    # Official artifacts only: the project's own release binaries, all platforms.
+    assert "https://github.com/OpenVAF/OpenVAF-Reloaded/releases" in note
+    assert "linux-x86_64" in note
+    assert "macos-aarch64" in note
+    assert "macos-x86_64" in note
+    assert "windows-x86_64-ucrt" in note
+    # No third-party install channels (e.g. personal Homebrew taps).
+    assert "robtaylor" not in note
+    assert "brew" not in note
+    # E2E-verified caveats: the archive must stay intact (bin/ + lib/), the
+    # Linux binary needs the LLVM 21 runtime, and OSDI v0.4 needs ngspice 44+.
+    assert "bin/openvaf-r" in note
+    assert "libLLVM" in note
+    assert "ngspice 44" in note
+    # With auto-compile, re-running install is the documented path.
+    assert "pdk install ihp_sg13g2" in note
+
+
+def test_ihp_declares_sim_ready_note():
+    by_name = {p.name: p for p in REGISTRY}
+    ready = by_name["ihp_sg13g2"].post_install_ready_note
+    assert ready is not None
+    assert ".spiceinit" in ready
+    assert "PDK=ihp-sg13g2" in ready
+    assert "{root}" in ready
+
+
 def test_version_sources():
     by_name = {p.name: p for p in REGISTRY}
     assert by_name["sky130"].version_source == "volare"

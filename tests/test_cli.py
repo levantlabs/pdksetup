@@ -545,6 +545,114 @@ def test_check_updates_no_recompile_warning_when_up_to_date(mocker, tmp_path):
     assert "recompile" not in result.output.lower()
 
 
+def _mock_openvaf_present(mocker):
+    mocker.patch("pdksetup.cli._find_build_tool", return_value="openvaf-r")
+
+
+def test_install_ihp_autocompiles_when_openvaf_present(mocker, tmp_path):
+    _mock_ihp_install(mocker, tmp_path)
+    _mock_openvaf_present(mocker)
+
+    def fake_build(cmd, **kwargs):
+        _write_ihp_osdi_files(tmp_path)
+        return mocker.Mock(returncode=0)
+
+    mock_run = mocker.patch("pdksetup.cli.subprocess.run", side_effect=fake_build)
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    cmd, kwargs = mock_run.call_args[0][0], mock_run.call_args[1]
+    assert cmd == ["bash", "openvaf-compile-va.sh"]
+    assert kwargs["cwd"] == (
+        tmp_path / "ihp_sg13g2" / "ihp-sg13g2" / "libs.tech" / "verilog-a"
+    )
+    assert "Compiling OSDI models" in result.output
+    assert "OSDI models: compiled" in result.output
+    assert "Install OpenVAF-Reloaded" not in result.output  # note suppressed
+
+
+def test_install_ihp_no_autocompile_without_compiler(mocker, tmp_path):
+    _mock_ihp_install(mocker, tmp_path)
+    mocker.patch("pdksetup.cli._find_build_tool", return_value=None)
+    mock_run = mocker.patch("pdksetup.cli.subprocess.run")
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    mock_run.assert_not_called()
+    assert "Install OpenVAF-Reloaded" in result.output
+
+
+def test_install_ihp_build_failure_warns_and_shows_note(mocker, tmp_path):
+    _mock_ihp_install(mocker, tmp_path)
+    _mock_openvaf_present(mocker)
+    mocker.patch(
+        "pdksetup.cli.subprocess.run",
+        return_value=mocker.Mock(returncode=1),
+    )
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0  # compile failure never blocks the install
+    assert "Warning" in result.output
+    assert "Install OpenVAF-Reloaded" in result.output
+
+
+def test_install_ihp_build_tool_missing_at_exec_warns(mocker, tmp_path):
+    """bash absent (e.g. Windows): FileNotFoundError → warn, note, exit 0."""
+    _mock_ihp_install(mocker, tmp_path)
+    _mock_openvaf_present(mocker)
+    mocker.patch("pdksetup.cli.subprocess.run", side_effect=FileNotFoundError("bash"))
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    assert "Warning" in result.output
+    assert "Install OpenVAF-Reloaded" in result.output
+
+
+def test_install_ihp_recompiles_stale_models(mocker, tmp_path):
+    _mock_ihp_install(mocker, tmp_path)
+    _mock_openvaf_present(mocker)
+    osdi_dir = _write_ihp_osdi_files(tmp_path)
+    compiled_at = os.stat(osdi_dir / "psp103.osdi").st_mtime
+    _write_ihp_va_sources(tmp_path, mtime=compiled_at + 3600)
+
+    def fake_rebuild(cmd, **kwargs):
+        for f in osdi_dir.iterdir():
+            os.utime(f, (compiled_at + 7200, compiled_at + 7200))
+        return mocker.Mock(returncode=0)
+
+    mock_run = mocker.patch("pdksetup.cli.subprocess.run", side_effect=fake_rebuild)
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    mock_run.assert_called_once()
+    assert "OSDI models: compiled" in result.output
+    assert "older than" not in result.output  # staleness self-healed
+
+
+def test_install_ihp_skips_build_when_models_fresh(mocker, tmp_path):
+    _mock_ihp_install(mocker, tmp_path)
+    _mock_openvaf_present(mocker)
+    _write_ihp_osdi_files(tmp_path)
+    mock_run = mocker.patch("pdksetup.cli.subprocess.run")
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    mock_run.assert_not_called()
+    assert "OSDI models: compiled" in result.output
+
+
+def test_install_ihp_prints_sim_setup_once_compiled(mocker, tmp_path):
+    """After a successful compile, the short env/.spiceinit hint appears."""
+    _mock_ihp_install(mocker, tmp_path)
+    _write_ihp_osdi_files(tmp_path)
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    assert ".spiceinit" in result.output
+    assert "PDK=ihp-sg13g2" in result.output
+    assert "{root}" not in result.output
+
+
 def test_status_no_osdi_flag_when_ihp_not_installed(mocker, tmp_path):
     mocker.patch(
         "pdksetup.cli.Config.load",
