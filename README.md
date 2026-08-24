@@ -41,6 +41,7 @@ pdk install --all
 - **Source:** https://github.com/IHP-GmbH/IHP-Open-PDK
 - **License:** Apache-2.0
 - **Notes:** Only open PDK with a real SiGe BiCMOS process (fT up to 350 GHz). Best choice for RF/mmWave design.
+- **OSDI models:** ngspice simulation of MOSFETs, resistors, and varactors requires OSDI-compiled Verilog-A models (PSP 103.6 has no built-in SPICE equivalent), which are not shipped as binaries. After installing, `pdk install` prints one-time compile instructions: install [OpenVAF-Reloaded](https://github.com/OpenVAF/OpenVAF-Reloaded), then run the PDK's `libs.tech/verilog-a/openvaf-compile-va.sh`. HBT-only simulation (native VBIC) and layout tools work without this step. `pdk status` reports whether the models are compiled (`OSDI models: compiled` / `OSDI models: MISSING`), and flags them as `STALE` if a PDK update has changed the Verilog-A sources since they were compiled. The installer also maintains a `$PDK_ROOT/ihp-sg13g2` symlink so the PDK's `.spiceinit`, `xschemrc`, and upstream docs resolve with the same `PDK_ROOT` used for every other PDK (set `PDK=ihp-sg13g2` for simulation).
 
 ### SkyWater SKY90FD — 90nm FDSOI CMOS ⚠️ EXPERIMENTAL
 - **Foundry:** SkyWater Technology

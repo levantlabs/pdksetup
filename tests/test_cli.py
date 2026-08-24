@@ -1,6 +1,10 @@
+import dataclasses
+import os
+
 from click.testing import CliRunner
 
 from pdksetup.cli import main
+from pdksetup.registry import REGISTRY_BY_NAME
 from pdksetup.updater import UpdateResult
 
 
@@ -217,6 +221,343 @@ def test_install_marks_runtime_tool_missing_with_hint(mocker, tmp_path):
     assert "apt install ngspice" in result.output
     # User-facing disclaimer that missing tools don't block install
     assert "don't block the install" in result.output
+
+
+def test_install_ihp_prints_osdi_guidance(mocker, tmp_path):
+    """After installing IHP, the user is told ngspice needs compiled OSDI models."""
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    mock_custom = mocker.patch("pdksetup.cli.CustomInstaller")
+    mock_custom.return_value.install.return_value = "v0.3.0"
+    mocker.patch("pdksetup.cli.State")
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    assert "OSDI" in result.output
+    assert "openvaf-compile-va.sh" in result.output
+    # {dest} placeholder must be resolved to the actual install path
+    assert str(tmp_path / "ihp_sg13g2") in result.output
+    assert "{dest}" not in result.output
+
+
+def test_install_non_ihp_pdk_prints_no_osdi_guidance(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    mock_custom = mocker.patch("pdksetup.cli.CustomInstaller")
+    mock_custom.return_value.install.return_value = "v1.0.0"
+    mocker.patch("pdksetup.cli.State")
+
+    result = CliRunner().invoke(main, ["install", "sky90fd"])
+    assert result.exit_code == 0
+    assert "OSDI" not in result.output
+
+
+def _write_ihp_osdi_files(pdk_root):
+    """Create the four .osdi files where the PDK's .spiceinit expects them."""
+    osdi_dir = pdk_root / "ihp_sg13g2" / "ihp-sg13g2" / "libs.tech" / "ngspice" / "osdi"
+    osdi_dir.mkdir(parents=True)
+    for name in ("psp103", "psp103_nqs", "r3_cmc", "mosvar"):
+        (osdi_dir / f"{name}.osdi").write_bytes(b"\x7fELF")
+    return osdi_dir
+
+
+def test_install_ihp_skips_osdi_guidance_when_already_compiled(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    mock_custom = mocker.patch("pdksetup.cli.CustomInstaller")
+    mock_custom.return_value.install.return_value = "v0.3.0"
+    mocker.patch("pdksetup.cli.State")
+    _write_ihp_osdi_files(tmp_path)
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    assert "openvaf-compile-va.sh" not in result.output
+    assert "OSDI models: compiled" in result.output
+
+
+def test_status_flags_ihp_osdi_missing(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    mock_state = mocker.patch("pdksetup.cli.State").return_value
+    mock_state.is_installed.side_effect = lambda name: name == "ihp_sg13g2"
+    mock_state.get_version.return_value = "v0.3.0"
+    mock_state.get_commit.return_value = None
+
+    result = CliRunner().invoke(main, ["status", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    assert "OSDI models: MISSING" in result.output
+
+
+def test_status_flags_ihp_osdi_compiled(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    mock_state = mocker.patch("pdksetup.cli.State").return_value
+    mock_state.is_installed.side_effect = lambda name: name == "ihp_sg13g2"
+    mock_state.get_version.return_value = "v0.3.0"
+    mock_state.get_commit.return_value = None
+    _write_ihp_osdi_files(tmp_path)
+    os.symlink("ihp_sg13g2/ihp-sg13g2", tmp_path / "ihp-sg13g2")
+
+    result = CliRunner().invoke(main, ["status", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    assert "OSDI models: compiled" in result.output
+    assert "MISSING" not in result.output
+
+
+def _write_ihp_va_sources(pdk_root, mtime):
+    """Create a Verilog-A source tree with every file set to `mtime`."""
+    va_dir = pdk_root / "ihp_sg13g2" / "ihp-sg13g2" / "libs.tech" / "verilog-a"
+    (va_dir / "psp103").mkdir(parents=True)
+    for rel in ("psp103/psp103.va", "openvaf-compile-va.sh"):
+        f = va_dir / rel
+        f.write_text("// source")
+        os.utime(f, (mtime, mtime))
+    return va_dir
+
+
+def _mock_installed_ihp(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    mock_state = mocker.patch("pdksetup.cli.State").return_value
+    mock_state.is_installed.side_effect = lambda name: name == "ihp_sg13g2"
+    mock_state.get_version.return_value = "v0.3.0"
+    mock_state.get_commit.return_value = None
+
+
+def test_status_flags_ihp_osdi_stale_when_sources_newer(mocker, tmp_path):
+    _mock_installed_ihp(mocker, tmp_path)
+    osdi_dir = _write_ihp_osdi_files(tmp_path)
+    os.symlink("ihp_sg13g2/ihp-sg13g2", tmp_path / "ihp-sg13g2")
+    compiled_at = os.stat(osdi_dir / "psp103.osdi").st_mtime
+    _write_ihp_va_sources(tmp_path, mtime=compiled_at + 3600)
+
+    result = CliRunner().invoke(main, ["status", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    assert "OSDI models: STALE" in result.output
+    assert "MISSING" not in result.output
+
+
+def test_status_flags_ihp_osdi_compiled_when_sources_older(mocker, tmp_path):
+    _mock_installed_ihp(mocker, tmp_path)
+    osdi_dir = _write_ihp_osdi_files(tmp_path)
+    os.symlink("ihp_sg13g2/ihp-sg13g2", tmp_path / "ihp-sg13g2")
+    compiled_at = os.stat(osdi_dir / "psp103.osdi").st_mtime
+    _write_ihp_va_sources(tmp_path, mtime=compiled_at - 3600)
+
+    result = CliRunner().invoke(main, ["status", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    assert "OSDI models: compiled" in result.output
+    assert "STALE" not in result.output
+
+
+def test_install_ihp_reprints_guidance_when_osdi_stale(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    mock_custom = mocker.patch("pdksetup.cli.CustomInstaller")
+    mock_custom.return_value.install.return_value = "v0.3.0"
+    mocker.patch("pdksetup.cli.State")
+    osdi_dir = _write_ihp_osdi_files(tmp_path)
+    compiled_at = os.stat(osdi_dir / "psp103.osdi").st_mtime
+    _write_ihp_va_sources(tmp_path, mtime=compiled_at + 3600)
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    assert "older than" in result.output  # stale-specific lead-in
+    assert "openvaf-compile-va.sh" in result.output
+
+
+def _mock_ihp_install(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    mock_custom = mocker.patch("pdksetup.cli.CustomInstaller")
+    mock_custom.return_value.install.return_value = "v0.3.0"
+    mocker.patch("pdksetup.cli.State")
+
+
+def test_install_ihp_creates_upstream_layout_symlink(mocker, tmp_path):
+    _mock_ihp_install(mocker, tmp_path)
+    (tmp_path / "ihp_sg13g2" / "ihp-sg13g2").mkdir(parents=True)
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    link = tmp_path / "ihp-sg13g2"
+    assert link.is_symlink()
+    assert os.readlink(link) == "ihp_sg13g2/ihp-sg13g2"  # relative, root relocatable
+    assert link.resolve() == (tmp_path / "ihp_sg13g2" / "ihp-sg13g2").resolve()
+
+
+def test_install_ihp_link_creation_is_idempotent(mocker, tmp_path):
+    _mock_ihp_install(mocker, tmp_path)
+    (tmp_path / "ihp_sg13g2" / "ihp-sg13g2").mkdir(parents=True)
+
+    for _ in range(2):
+        result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+        assert result.exit_code == 0
+    assert os.readlink(tmp_path / "ihp-sg13g2") == "ihp_sg13g2/ihp-sg13g2"
+
+
+def test_install_ihp_repairs_wrong_symlink(mocker, tmp_path):
+    _mock_ihp_install(mocker, tmp_path)
+    (tmp_path / "ihp_sg13g2" / "ihp-sg13g2").mkdir(parents=True)
+    os.symlink("somewhere/else", tmp_path / "ihp-sg13g2")
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    assert os.readlink(tmp_path / "ihp-sg13g2") == "ihp_sg13g2/ihp-sg13g2"
+
+
+def test_install_ihp_leaves_real_directory_untouched(mocker, tmp_path):
+    """A real (non-symlink) dir at the link path is never clobbered."""
+    _mock_ihp_install(mocker, tmp_path)
+    collision = tmp_path / "ihp-sg13g2"
+    collision.mkdir()
+    (collision / "keep.txt").write_text("user data")
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    assert not collision.is_symlink()
+    assert (collision / "keep.txt").read_text() == "user data"
+    assert "Warning" in result.output
+
+
+def test_status_flags_missing_upstream_link(mocker, tmp_path):
+    _mock_installed_ihp(mocker, tmp_path)
+
+    result = CliRunner().invoke(main, ["status", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    assert "ihp-sg13g2 link: MISSING" in result.output
+
+
+def test_status_quiet_when_upstream_link_ok(mocker, tmp_path):
+    _mock_installed_ihp(mocker, tmp_path)
+    (tmp_path / "ihp_sg13g2" / "ihp-sg13g2").mkdir(parents=True)
+    os.symlink("ihp_sg13g2/ihp-sg13g2", tmp_path / "ihp-sg13g2")
+
+    result = CliRunner().invoke(main, ["status", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    assert "link" not in result.output
+
+
+def test_install_ihp_note_covers_spiceinit_setup(mocker, tmp_path):
+    _mock_ihp_install(mocker, tmp_path)
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    assert ".spiceinit" in result.output
+    assert "PDK=ihp-sg13g2" in result.output
+    # {root} placeholder resolves to the shared pdk_root, not the clone dir
+    assert f"PDK_ROOT={tmp_path}" in result.output
+    assert "{root}" not in result.output
+
+
+def test_stale_lead_in_survives_missing_label(mocker, tmp_path):
+    """A labelless entry must fall back to generic wording, never print 'None'."""
+    entry = dataclasses.replace(
+        REGISTRY_BY_NAME["ihp_sg13g2"], post_install_label=None
+    )
+    mocker.patch.dict("pdksetup.cli.REGISTRY_BY_NAME", {"ihp_sg13g2": entry})
+    _mock_ihp_install(mocker, tmp_path)
+    osdi_dir = _write_ihp_osdi_files(tmp_path)
+    compiled_at = os.stat(osdi_dir / "psp103.osdi").st_mtime
+    _write_ihp_va_sources(tmp_path, mtime=compiled_at + 3600)
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    assert "None" not in result.output
+    assert "older than" in result.output
+
+
+def test_stale_lead_in_wording_is_not_ihp_specific(mocker, tmp_path):
+    """Generic mechanism must not mention Verilog-A — that's the note's job."""
+    _mock_ihp_install(mocker, tmp_path)
+    osdi_dir = _write_ihp_osdi_files(tmp_path)
+    compiled_at = os.stat(osdi_dir / "psp103.osdi").st_mtime
+    _write_ihp_va_sources(tmp_path, mtime=compiled_at + 3600)
+
+    result = CliRunner().invoke(main, ["install", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    lead_in = result.output.split("ngspice simulation")[0]  # before the note body
+    assert "Verilog-A" not in lead_in
+    assert "sources they were built from" in lead_in
+
+
+def _mock_check_updates_ihp(mocker, tmp_path, *, update_available):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    mocker.patch("pdksetup.cli.State.is_installed", return_value=True)
+    mocker.patch("pdksetup.cli.State.list_installed", return_value=["ihp_sg13g2"])
+    mocker.patch(
+        "pdksetup.cli.Updater.check",
+        return_value=UpdateResult(
+            pdk_name="ihp_sg13g2",
+            installed="v0.3.0",
+            latest="v0.4.0" if update_available else "v0.3.0",
+            update_available=update_available,
+        ),
+    )
+
+
+def test_check_updates_shows_osdi_missing(mocker, tmp_path):
+    _mock_check_updates_ihp(mocker, tmp_path, update_available=False)
+
+    result = CliRunner().invoke(main, ["check-updates"])
+    assert result.exit_code == 0
+    assert "OSDI models: MISSING" in result.output
+
+
+def test_check_updates_warns_recompile_before_updating(mocker, tmp_path):
+    """Compiled models + available update → warn the pull may stale them."""
+    _mock_check_updates_ihp(mocker, tmp_path, update_available=True)
+    _write_ihp_osdi_files(tmp_path)
+    os.symlink("ihp_sg13g2/ihp-sg13g2", tmp_path / "ihp-sg13g2")
+
+    result = CliRunner().invoke(main, ["check-updates"])
+    assert result.exit_code == 0
+    assert "OSDI models: compiled" in result.output
+    assert "recompile" in result.output.lower()
+
+
+def test_check_updates_no_recompile_warning_when_up_to_date(mocker, tmp_path):
+    _mock_check_updates_ihp(mocker, tmp_path, update_available=False)
+    _write_ihp_osdi_files(tmp_path)
+    os.symlink("ihp_sg13g2/ihp-sg13g2", tmp_path / "ihp-sg13g2")
+
+    result = CliRunner().invoke(main, ["check-updates"])
+    assert result.exit_code == 0
+    assert "recompile" not in result.output.lower()
+
+
+def test_status_no_osdi_flag_when_ihp_not_installed(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    mock_state = mocker.patch("pdksetup.cli.State").return_value
+    mock_state.is_installed.return_value = False
+    mock_state.get_version.return_value = None
+    mock_state.get_commit.return_value = None
+
+    result = CliRunner().invoke(main, ["status", "ihp_sg13g2"])
+    assert result.exit_code == 0
+    assert "OSDI" not in result.output
 
 
 def test_check_updates_not_installed_pdk_shows_not_installed(mocker, tmp_path):

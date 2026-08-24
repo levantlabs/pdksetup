@@ -19,6 +19,50 @@ class PDKEntry:
     version_source: VersionSource = "github_release"
     experimental: bool = False
     fabricatable: bool = True  # False = simulation/predictive-only PDKs
+    # Guidance printed after a successful install. May contain a {dest}
+    # placeholder, resolved by the CLI to the PDK's install directory.
+    post_install_note: str | None = None
+    # Files (relative to the install dir) that the post-install step produces.
+    # When all exist, the note is suppressed; `pdk status` reports them as
+    # compiled/missing under `post_install_label`.
+    post_install_artifacts: tuple[str, ...] = ()
+    post_install_label: str | None = None
+    # Files or directories (relative to the install dir) the artifacts are
+    # built from. If any source file is newer than the oldest artifact, the
+    # artifacts are reported as stale (make-style mtime comparison).
+    post_install_sources: tuple[str, ...] = ()
+    # Symlinks maintained under pdk_root: (link_name, target) pairs, both
+    # relative to pdk_root, created/repaired on every install so upstream
+    # tooling that expects a specific layout resolves without user setup.
+    post_install_links: tuple[tuple[str, str], ...] = ()
+
+
+# ngspice can only simulate SG13G2 MOSFETs, resistors, and varactors through
+# OSDI-compiled Verilog-A models (PSP 103.6 has no built-in SPICE equivalent;
+# ngspice's old ADMS route is deprecated). The PDK ships the sources and a
+# compile script but not the platform-specific .osdi binaries, so a plain
+# clone is not sim-ready until the user compiles them once.
+IHP_OSDI_NOTE = """\
+ngspice simulation with this PDK needs compiled Verilog-A models (OSDI),
+which are not shipped with the PDK. To build them (one-time step):
+
+  1. Install OpenVAF-Reloaded (or OpenVAF) and put it on your PATH:
+     https://github.com/OpenVAF/OpenVAF-Reloaded
+  2. Compile the models with the PDK's own script:
+       cd {dest}/ihp-sg13g2/libs.tech/verilog-a
+       ./openvaf-compile-va.sh
+     This writes psp103.osdi, psp103_nqs.osdi, r3_cmc.osdi, and mosvar.osdi
+     into libs.tech/ngspice/osdi/, where the PDK's .spiceinit expects them.
+  3. Point ngspice at them (once per shell, or add to your shell profile):
+       export PDK_ROOT={root}
+       export PDK=ihp-sg13g2
+     and copy or symlink {root}/ihp-sg13g2/libs.tech/ngspice/.spiceinit into
+     your simulation directory or $HOME (ngspice only reads it from there).
+     The ihp-sg13g2 path is a symlink this tool maintains so upstream
+     tooling (.spiceinit, xschemrc, docs) resolves without changes.
+
+Until then, MOSFET/resistor/varactor simulation in ngspice will fail.
+Layout tools and HBT-only simulation (native VBIC) work without this step."""
 
 
 REGISTRY: list[PDKEntry] = [
@@ -57,6 +101,16 @@ REGISTRY: list[PDKEntry] = [
         license="Apache-2.0",
         runtime_tools=("klayout", "ngspice", "xschem", "openroad"),
         version_source="github_tag",
+        post_install_note=IHP_OSDI_NOTE,
+        post_install_artifacts=(
+            "ihp-sg13g2/libs.tech/ngspice/osdi/psp103.osdi",
+            "ihp-sg13g2/libs.tech/ngspice/osdi/psp103_nqs.osdi",
+            "ihp-sg13g2/libs.tech/ngspice/osdi/r3_cmc.osdi",
+            "ihp-sg13g2/libs.tech/ngspice/osdi/mosvar.osdi",
+        ),
+        post_install_label="OSDI models",
+        post_install_sources=("ihp-sg13g2/libs.tech/verilog-a",),
+        post_install_links=(("ihp-sg13g2", "ihp_sg13g2/ihp-sg13g2"),),
     ),
     PDKEntry(
         name="sky90fd",

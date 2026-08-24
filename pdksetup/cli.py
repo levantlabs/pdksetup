@@ -64,6 +64,93 @@ def _resolve_config_path(ctx: click.Context, config_path: str | None) -> Path | 
     return Path(chosen) if chosen is not None else None
 
 
+def _ensure_post_install_links(pdk: PDKEntry, pdk_root: Path) -> None:
+    """Create or repair the registry-declared symlinks under pdk_root.
+
+    A correct link is left alone; a wrong or dangling symlink is replaced.
+    Anything that isn't a symlink is never clobbered — warn and move on.
+    """
+    for link_name, target in pdk.post_install_links:
+        link = pdk_root / link_name
+        if link.is_symlink():
+            if os.readlink(link) == target:
+                continue
+            link.unlink()
+        elif link.exists():
+            console.print(
+                f"[yellow]Warning:[/yellow] {link} exists but is not a symlink "
+                f"(expected a link to {target}); leaving it untouched. Upstream "
+                f"tooling may not resolve $PDK_ROOT/{link_name} correctly."
+            )
+            continue
+        os.symlink(target, link)
+
+
+def _post_install_links_ok(pdk: PDKEntry, pdk_root: Path) -> bool:
+    """True when every declared link exists, points as declared, and resolves."""
+    for link_name, target in pdk.post_install_links:
+        link = pdk_root / link_name
+        if not (link.is_symlink() and os.readlink(link) == target and link.exists()):
+            return False
+    return True
+
+
+def _missing_post_install_artifacts(pdk: PDKEntry, dest: Path) -> list[str]:
+    """Relative paths from post_install_artifacts that don't exist under dest."""
+    return [a for a in pdk.post_install_artifacts if not (dest / a).exists()]
+
+
+def _post_install_label(pdk: PDKEntry) -> str:
+    return pdk.post_install_label or "post-install artifacts"
+
+
+def _pdk_flags(pdk: PDKEntry, *, installed: bool, pdk_root: Path) -> str:
+    """Flags-column text shared by `status` and `check-updates`."""
+    parts = []
+    if pdk.experimental:
+        parts.append("EXPERIMENTAL")
+    if not pdk.fabricatable:
+        parts.append("SIMULATION")
+    if installed and pdk.post_install_artifacts:
+        label = _post_install_label(pdk)
+        dest = pdk_root / pdk.name
+        if _missing_post_install_artifacts(pdk, dest):
+            parts.append(f"[yellow]{label}: MISSING[/yellow]")
+        elif _post_install_artifacts_stale(pdk, dest):
+            parts.append(f"[yellow]{label}: STALE[/yellow]")
+        else:
+            parts.append(f"{label}: compiled")
+    if installed and pdk.post_install_links and not _post_install_links_ok(pdk, pdk_root):
+        for link_name, _ in pdk.post_install_links:
+            parts.append(
+                f"[yellow]{link_name} link: MISSING (reinstall to fix)[/yellow]"
+            )
+    return " ".join(parts)
+
+
+def _post_install_artifacts_stale(pdk: PDKEntry, dest: Path) -> bool:
+    """True when any source file is newer than the oldest artifact.
+
+    Call only when no artifacts are missing. Sources that don't exist on disk
+    contribute nothing, so an absent source tree never reports stale.
+    """
+    if not pdk.post_install_sources or not pdk.post_install_artifacts:
+        return False
+    source_mtimes = []
+    for src in pdk.post_install_sources:
+        path = dest / src
+        if path.is_file():
+            source_mtimes.append(path.stat().st_mtime)
+        elif path.is_dir():
+            source_mtimes.extend(
+                f.stat().st_mtime for f in path.rglob("*") if f.is_file()
+            )
+    if not source_mtimes:
+        return False
+    oldest_artifact = min((dest / a).stat().st_mtime for a in pdk.post_install_artifacts)
+    return max(source_mtimes) > oldest_artifact
+
+
 def _print_runtime_tools(pdk: PDKEntry) -> None:
     """Render the runtime-tools availability block printed after install."""
     if not pdk.runtime_tools:
@@ -117,7 +204,29 @@ def _install_and_record(
         raise ValueError(f"Unknown install_strategy {pdk.install_strategy!r}")
 
     console.print(f"[green]✓ {pdk.display_name} installed.[/green]")
+    _ensure_post_install_links(pdk, Path(config.pdk_root))
     _print_runtime_tools(pdk)
+    if pdk.post_install_note:
+        dest = Path(config.pdk_root) / pdk.name
+        # No declared artifacts means we can't verify — always show the note.
+        missing = not pdk.post_install_artifacts or _missing_post_install_artifacts(
+            pdk, dest
+        )
+        stale = not missing and _post_install_artifacts_stale(pdk, dest)
+        note = pdk.post_install_note.format(dest=dest, root=Path(config.pdk_root))
+        if missing or stale:
+            console.print("")
+            if stale:
+                console.print(
+                    f"[yellow]Note:[/yellow] The compiled {_post_install_label(pdk)} "
+                    "are older than the sources they were built from (likely a "
+                    "PDK update) — rebuild them:"
+                )
+                console.print(note)
+            else:
+                console.print(f"[yellow]Note:[/yellow] {note}")
+        elif pdk.post_install_label:
+            console.print(f"  [green]✓[/green] {pdk.post_install_label}: compiled")
     return installed_version
 
 
@@ -259,12 +368,7 @@ def status(
     for pdk in targets:
         installed = state.is_installed(pdk.name)
         version = state.get_version(pdk.name) or state.get_commit(pdk.name) or "-"
-        flag_parts = []
-        if pdk.experimental:
-            flag_parts.append("EXPERIMENTAL")
-        if not pdk.fabricatable:
-            flag_parts.append("SIMULATION")
-        flags = " ".join(flag_parts)
+        flags = _pdk_flags(pdk, installed=installed, pdk_root=Path(cfg.pdk_root))
         table.add_row(
             pdk.name,
             pdk.display_name,
@@ -332,19 +436,21 @@ def check_updates(
     table.add_column("Status")
     table.add_column("Flags", overflow="fold", no_wrap=False)
 
+    recompile_after_update: list[PDKEntry] = []
     for pdk in targets:
-        flag_parts = []
-        if pdk.experimental:
-            flag_parts.append("EXPERIMENTAL")
-        if not pdk.fabricatable:
-            flag_parts.append("SIMULATION")
-        flag = " ".join(flag_parts)
-        if not state.is_installed(pdk.name):
+        installed = state.is_installed(pdk.name)
+        flag = _pdk_flags(pdk, installed=installed, pdk_root=Path(cfg.pdk_root))
+        if not installed:
             table.add_row(pdk.name, "-", "-", "not installed", flag)
             continue
         result = updater.check(pdk, state=state)
         if result.update_available:
             status_text = "[yellow]update available[/yellow]"
+            dest = Path(cfg.pdk_root) / pdk.name
+            if pdk.post_install_artifacts and not _missing_post_install_artifacts(
+                pdk, dest
+            ):
+                recompile_after_update.append(pdk)
         elif result.latest is None:
             status_text = "unknown"
         else:
@@ -358,6 +464,13 @@ def check_updates(
         )
 
     console.print(table)
+
+    for pdk in recompile_after_update:
+        console.print(
+            f"[dim]Updating {pdk.name} may change the sources its "
+            f"{_post_install_label(pdk)} were built from. After updating, run "
+            f"`pdk status {pdk.name}` and recompile if they show as STALE.[/dim]"
+        )
 
 
 @main.group()
