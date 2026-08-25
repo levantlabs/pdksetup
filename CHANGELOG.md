@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-08-24
+
 ### Added
 - `pdk uninstall <pdk>` — removes a PDK's directory, its maintained symlinks, and its state entry, with a confirmation prompt (`--yes` to skip). Volare-managed PDKs are refused with guidance to use `volare rm`; non-symlink files at link paths are never touched.
 - Automatic OSDI compilation for `ihp_sg13g2`: `pdk install` runs the PDK's `openvaf-compile-va.sh` whenever the models are missing or stale and an OpenVAF compiler (`openvaf-r`/`openvaf`) is on PATH, so an update recompiles transparently. Build failures warn and fall back to guidance; they never block the install. New registry fields: `post_install_build_cmd`, `post_install_build_cwd`, `post_install_build_requires`, `post_install_ready_note` (a short env/`.spiceinit` hint printed once models are compiled).
@@ -32,5 +34,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Graceful HTTP failure for `check-updates` (per-PDK degradation, not abort).
 - 96 pytest tests covering the registry, config, state, updater, installers, and CLI.
 
-[Unreleased]: https://github.com/levantlabs/pdksetup/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/levantlabs/pdksetup/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/levantlabs/pdksetup/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/levantlabs/pdksetup/releases/tag/v0.1.0
