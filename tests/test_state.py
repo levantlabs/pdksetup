@@ -81,3 +81,24 @@ def test_missing_state_file_does_not_warn(tmp_path, capsys):
     state = State(tmp_path)
     state.is_installed("sky130")
     assert capsys.readouterr().err == ""
+
+
+def test_remove_deletes_entry(tmp_path):
+    state = State(tmp_path)
+    state.record("ihp_sg13g2", version="v0.3.0")
+    state.remove("ihp_sg13g2")
+    assert state.is_installed("ihp_sg13g2") is False
+
+
+def test_remove_missing_entry_is_noop(tmp_path):
+    state = State(tmp_path)
+    state.remove("never_installed")  # must not raise
+    assert state.is_installed("never_installed") is False
+
+
+def test_remove_keeps_other_entries(tmp_path):
+    state = State(tmp_path)
+    state.record("ihp_sg13g2", version="v0.3.0")
+    state.record("asap7", version=None, commit="abc12345")
+    state.remove("ihp_sg13g2")
+    assert state.is_installed("asap7") is True

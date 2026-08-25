@@ -653,6 +653,97 @@ def test_install_ihp_prints_sim_setup_once_compiled(mocker, tmp_path):
     assert "{root}" not in result.output
 
 
+def _real_ihp_install_at(mocker, tmp_path):
+    """Config mocked to tmp_path; State/dirs are real so uninstall can act."""
+    from pdksetup.state import State as RealState
+
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    (tmp_path / "ihp_sg13g2" / "ihp-sg13g2").mkdir(parents=True)
+    os.symlink("ihp_sg13g2/ihp-sg13g2", tmp_path / "ihp-sg13g2")
+    RealState(tmp_path).record("ihp_sg13g2", version="v0.3.0")
+
+
+def test_uninstall_removes_dir_links_and_state(mocker, tmp_path):
+    from pdksetup.state import State as RealState
+
+    _real_ihp_install_at(mocker, tmp_path)
+
+    result = CliRunner().invoke(main, ["uninstall", "ihp_sg13g2", "--yes"])
+    assert result.exit_code == 0
+    assert not (tmp_path / "ihp_sg13g2").exists()
+    assert not (tmp_path / "ihp-sg13g2").is_symlink()
+    assert RealState(tmp_path).is_installed("ihp_sg13g2") is False
+    assert "removed" in result.output.lower()
+
+
+def test_uninstall_asks_for_confirmation(mocker, tmp_path):
+    _real_ihp_install_at(mocker, tmp_path)
+
+    result = CliRunner().invoke(main, ["uninstall", "ihp_sg13g2"], input="n\n")
+    assert result.exit_code != 0  # aborted
+    assert (tmp_path / "ihp_sg13g2").exists()  # nothing deleted
+
+
+def test_uninstall_confirmation_yes_proceeds(mocker, tmp_path):
+    _real_ihp_install_at(mocker, tmp_path)
+
+    result = CliRunner().invoke(main, ["uninstall", "ihp_sg13g2"], input="y\n")
+    assert result.exit_code == 0
+    assert not (tmp_path / "ihp_sg13g2").exists()
+
+
+def test_uninstall_unknown_pdk_errors(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    result = CliRunner().invoke(main, ["uninstall", "notreal", "--yes"])
+    assert result.exit_code != 0
+    assert "Unknown PDK" in result.output
+
+
+def test_uninstall_not_installed_is_graceful(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    result = CliRunner().invoke(main, ["uninstall", "ihp_sg13g2", "--yes"])
+    assert result.exit_code == 0
+    assert "not installed" in result.output.lower()
+
+
+def test_uninstall_refuses_volare_pdks(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    result = CliRunner().invoke(main, ["uninstall", "sky130", "--yes"])
+    assert result.exit_code != 0
+    assert "volare" in result.output.lower()
+
+
+def test_uninstall_leaves_non_symlink_link_path_alone(mocker, tmp_path):
+    """If the link path is a real directory (user data), never delete it."""
+    from pdksetup.state import State as RealState
+
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+    (tmp_path / "ihp_sg13g2").mkdir()
+    collision = tmp_path / "ihp-sg13g2"
+    collision.mkdir()
+    (collision / "keep.txt").write_text("user data")
+    RealState(tmp_path).record("ihp_sg13g2", version="v0.3.0")
+
+    result = CliRunner().invoke(main, ["uninstall", "ihp_sg13g2", "--yes"])
+    assert result.exit_code == 0
+    assert (collision / "keep.txt").read_text() == "user data"
+
+
 def test_status_no_osdi_flag_when_ihp_not_installed(mocker, tmp_path):
     mocker.patch(
         "pdksetup.cli.Config.load",

@@ -37,6 +37,12 @@ class State:
         }
         self._write(data)
 
+    def remove(self, name: str) -> None:
+        data = self._read()
+        if name in data:
+            del data[name]
+            self._write(data)
+
     def get_version(self, name: str) -> str | None:
         return self._read().get(name, {}).get("version")
 

@@ -381,6 +381,61 @@ def install(
 
 
 @main.command()
+@click.argument("pdk_name")
+@click.option("--yes", is_flag=True, default=False, help="Skip the confirmation prompt.")
+@_PDK_ROOT_OPTION
+@_HERE_OPTION
+@_CONFIG_OPTION
+@click.pass_context
+def uninstall(
+    ctx: click.Context,
+    pdk_name: str,
+    yes: bool,
+    pdk_root: str | None,
+    here: bool,
+    config_path: str | None,
+) -> None:
+    """Remove an installed PDK: its directory, maintained symlinks, and state."""
+    cfg = Config.load(
+        pdk_root_flag=_resolve_pdk_root(ctx, pdk_root, here=here),
+        config_path=_resolve_config_path(ctx, config_path),
+    )
+    state = State(cfg.pdk_root)
+
+    pdk = REGISTRY_BY_NAME.get(pdk_name)
+    if pdk is None:
+        raise click.ClickException(
+            f"Unknown PDK: {pdk_name!r}. Run `pdk status` to list available PDKs."
+        )
+    if pdk.install_strategy == "volare":
+        raise click.ClickException(
+            f"{pdk.name} is managed by volare, which owns its files under "
+            f"{cfg.volare_root} — remove it with `volare rm` instead."
+        )
+
+    dest = Path(cfg.pdk_root) / pdk.name
+    if not state.is_installed(pdk.name) and not dest.exists():
+        console.print(f"{pdk.name} is not installed at {cfg.pdk_root}; nothing to do.")
+        return
+
+    if not yes:
+        click.confirm(
+            f"Remove {dest}, its maintained symlinks, and its state entry?",
+            abort=True,
+        )
+
+    if dest.exists():
+        shutil.rmtree(dest)
+    for link_name, target in pdk.post_install_links:
+        link = Path(cfg.pdk_root) / link_name
+        # Only remove symlinks we maintain — never a real file or directory.
+        if link.is_symlink() and os.readlink(link) == target:
+            link.unlink()
+    state.remove(pdk.name)
+    console.print(f"[green]✓ {pdk.display_name} removed.[/green]")
+
+
+@main.command()
 @click.argument("pdk_name", required=False)
 @_PDK_ROOT_OPTION
 @_HERE_OPTION

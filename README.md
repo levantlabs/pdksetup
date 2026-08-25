@@ -144,6 +144,16 @@ pdk install sky130 --pdk-root /opt/pdks           # install into a different roo
 
 After each successful install the CLI prints the runtime tools needed to use the PDK (KLayout, Magic, ngspice, etc.) — these are **not** auto-installed; see [IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) for a ready-made container.
 
+### `pdk uninstall PDK_NAME`
+Remove an installed PDK from scratch-friendly state: deletes its directory under `$PDK_ROOT`, any symlinks the tool maintains for it (e.g. IHP's `ihp-sg13g2` layout link), and its entry in the state file. Asks for confirmation unless `--yes` is passed. Anything at a link path that isn't a symlink is never touched.
+
+```bash
+pdk uninstall ihp_sg13g2          # prompts before deleting
+pdk uninstall ihp_sg13g2 --yes    # no prompt
+```
+
+Volare-managed PDKs (sky130, gf180mcu) are refused — volare owns those files; remove them with `volare rm`.
+
 ### `pdk status [PDK_NAME]`
 Show installation status for every known PDK, or for one specific PDK. Experimental PDKs are flagged in a separate column.
 

@@ -33,7 +33,7 @@ Each registry entry includes: name, display_name, node, technology, foundry, sou
 pdksetup/
 ├── pyproject.toml           # Package metadata; defines `pdk` script entry point
 ├── pdksetup/
-│   ├── cli.py               # click-based CLI: install, status, check-updates, config
+│   ├── cli.py               # click-based CLI: install, uninstall, status, check-updates, config
 │   ├── registry.py          # PDKEntry dataclass + all PDK definitions
 │   ├── config.py            # Config loading: file → env → flag → default
 │   ├── state.py             # Read/write $PDK_ROOT/.pdksetup/state.json
@@ -62,6 +62,9 @@ pdk install --all --include-simulation     # Also install simulation-only PDKs
 
 pdk status                                 # Show all PDKs: installed flag + version
 pdk status <pdk>                           # Status for one PDK
+
+pdk uninstall <pdk>                        # Remove a PDK: dir, maintained symlinks, state
+pdk uninstall <pdk> --yes                  # ...without the confirmation prompt
 
 pdk check-updates                          # Check installed PDKs for updates
 pdk check-updates <pdk>                    # Check one PDK
