@@ -41,7 +41,21 @@ pdk install --all
 - **Source:** https://github.com/IHP-GmbH/IHP-Open-PDK
 - **License:** Apache-2.0
 - **Notes:** Only open PDK with a real SiGe BiCMOS process (fT up to 350 GHz). Best choice for RF/mmWave design.
-- **OSDI models:** ngspice simulation of MOSFETs, resistors, and varactors requires OSDI-compiled Verilog-A models (PSP 103.6 has no built-in SPICE equivalent), which are not shipped as binaries. `pdk install` compiles them automatically whenever an OpenVAF compiler (`openvaf-r` or `openvaf`) is on PATH — including recompiling after a PDK update. Installing [OpenVAF-Reloaded](https://github.com/OpenVAF/OpenVAF-Reloaded) is the only manual step: prebuilt archives for Linux, macOS (Apple Silicon and Intel), and Windows are on the project's [releases page](https://github.com/OpenVAF/OpenVAF-Reloaded/releases); extract the whole archive (`bin/` needs its `lib/` sibling; on Linux also the LLVM 21 runtime) and put `bin/openvaf-r` on PATH — the post-install note prints exact per-platform steps. Simulating the resulting OSDI v0.4 models requires **ngspice ≥ 44** (Ubuntu 24.04's apt ships ngspice-42, which is too old). HBT-only simulation (native VBIC) and layout tools work without this step. `pdk status` reports whether the models are compiled (`OSDI models: compiled` / `OSDI models: MISSING`), and flags them as `STALE` if a PDK update has changed the Verilog-A sources since they were compiled. The installer also maintains a `$PDK_ROOT/ihp-sg13g2` symlink so the PDK's `.spiceinit`, `xschemrc`, and upstream docs resolve with the same `PDK_ROOT` used for every other PDK (set `PDK=ihp-sg13g2` for simulation).
+- **OSDI models:** ngspice simulation of MOSFETs, resistors, and varactors requires OSDI-compiled Verilog-A models (PSP 103.6 has no built-in SPICE equivalent), which are not shipped as binaries. `pdk install` compiles them automatically whenever an OpenVAF compiler (`openvaf-r` or `openvaf`) is on PATH — including recompiling after a PDK update. Installing [OpenVAF-Reloaded](https://github.com/OpenVAF/OpenVAF-Reloaded) is the only manual step: prebuilt archives for Linux, macOS (Apple Silicon and Intel), and Windows are on the project's [releases page](https://github.com/OpenVAF/OpenVAF-Reloaded/releases); extract the whole archive (`bin/` needs its `lib/` sibling; on Linux also the LLVM 21 runtime) and put `bin/openvaf-r` on PATH — the post-install note prints exact per-platform steps. Simulating the resulting OSDI v0.4 models requires **ngspice ≥ 44** (Ubuntu 24.04's apt ships ngspice-42, which is too old).
+- **Linux libLLVM recipe (no root):** the current OpenVAF-Reloaded Linux archive needs `libLLVM.so.21.1` but ships only a dangling symlink to it ([fix submitted upstream](https://github.com/OpenVAF/OpenVAF-Reloaded/pull/32)), and most distros don't package LLVM 21 yet. If `ldconfig -p | grep libLLVM.so.21` finds nothing, extract the library from apt.llvm.org without root:
+
+  ```bash
+  OVR=~/.local/opt/openvaf-r-v24.0.1mob-linux-x86_64   # wherever you extracted the archive
+  POOL=https://apt.llvm.org/noble/pool/main/l/llvm-toolchain-21   # noble = Ubuntu 24.04; use your codename
+  curl -sLo /tmp/libllvm21.deb "$POOL/$(curl -s $POOL/ | grep -o 'libllvm21[^"]*amd64\.deb' | head -1)"
+  dpkg-deb -x /tmp/libllvm21.deb /tmp/llvm21
+  rm "$OVR/lib/libLLVM.so.21.1"    # dangling symlink — remove it before copying, or cp follows it
+  cp /tmp/llvm21/usr/lib/x86_64-linux-gnu/libLLVM.so.21.1 "$OVR/lib/"
+  ln -sf "$OVR/bin/openvaf-r" ~/.local/bin/openvaf-r
+  openvaf-r --version    # prints "OpenVAF-reloaded unknown" on success
+  ```
+
+  Once the upstream fix ships in a release, the archive will be self-contained and this step disappears. HBT-only simulation (native VBIC) and layout tools work without this step. `pdk status` reports whether the models are compiled (`OSDI models: compiled` / `OSDI models: MISSING`), and flags them as `STALE` if a PDK update has changed the Verilog-A sources since they were compiled. The installer also maintains a `$PDK_ROOT/ihp-sg13g2` symlink so the PDK's `.spiceinit`, `xschemrc`, and upstream docs resolve with the same `PDK_ROOT` used for every other PDK (set `PDK=ihp-sg13g2` for simulation).
 
 ### SkyWater SKY90FD — 90nm FDSOI CMOS ⚠️ EXPERIMENTAL
 - **Foundry:** SkyWater Technology
