@@ -289,7 +289,7 @@ pdk config show --config /opt/pdks/mypdk.toml
 pdk config set pdk_root /opt/pdks --config /opt/pdks/mypdk.toml
 ```
 
-An annotated starting template lives at [`examples/config.toml`](examples/config.toml). It documents every supported key and is safe to copy anywhere on disk.
+An annotated starting template lives at [`examples/config.toml`](https://github.com/levantlabs/pdksetup/blob/main/examples/config.toml). It documents every supported key and is safe to copy anywhere on disk.
 
 If you want the custom file to be picked up *without* typing `--config` every time, the cleanest options are:
 

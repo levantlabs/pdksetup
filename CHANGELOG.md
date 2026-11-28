@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `publish` GitHub Actions workflow. It builds from a release tag, checks that the tag matches the package version, runs `twine check --strict`, and uploads with PyPI trusted publishing (no stored token). Creating a GitHub Release publishes to PyPI, and a manual run publishes any tag to TestPyPI or PyPI.
+
+### Fixed
+- Building the package no longer fails when another top-level directory (such as a local PDK test root) sits next to `pdksetup/` in the checkout.
+- README: the ASAP7 "SRAM" standard cells are the high-Vt flavour, not memory. The config-template link now works when the README is shown on PyPI.
+
 ## [0.3.0] - 2026-11-28
 
 ### Changed
