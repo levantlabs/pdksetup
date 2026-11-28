@@ -11,3 +11,6 @@ pdk_test/
 
 # Editor / agent tooling local config
 .claude/
+
+# Private release-scan config (names that must never be published)
+.release-remote

@@ -30,7 +30,21 @@ permissions:
   contents: read
 
 jobs:
+  # Release gate: the full test matrix and the privacy scan, on the exact tag
+  # being published, must pass before anything is built.
+  tests:
+    uses: ./.github/workflows/test.yml
+    with:
+      ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+  privacy:
+    uses: ./.github/workflows/privacy.yml
+    with:
+      ref: ${{ github.event.release.tag_name || inputs.tag }}
+    secrets: inherit
+
   build:
+    needs: [tests, privacy]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -53,6 +67,25 @@ jobs:
           python -m pip install --upgrade build twine
           python -m build
           python -m twine check --strict dist/*
+      # Scan the exact files that will be uploaded, not just the repo.
+      - name: Check out the scanner
+        uses: actions/checkout@v7
+        with:
+          path: tools
+          sparse-checkout: scripts/scan_release.py
+          sparse-checkout-cone-mode: false
+      - name: Privacy scan of the built sdist and wheel
+        env:
+          NAMES: ${{ secrets.RELEASE_PRIVATE_NAMES }}
+        run: |
+          if [ -z "$NAMES" ]; then
+            echo "::error::The RELEASE_PRIVATE_NAMES secret is not set; refusing to publish without it."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/unpacked/sdist" "$RUNNER_TEMP/unpacked/wheel"
+          tar xzf dist/*.tar.gz -C "$RUNNER_TEMP/unpacked/sdist"
+          python -m zipfile -e dist/*.whl "$RUNNER_TEMP/unpacked/wheel"
+          RELEASE_PRIVATE_NAMES="$NAMES" python3 -I tools/scripts/scan_release.py "$RUNNER_TEMP/unpacked"
       - uses: actions/upload-artifact@v7
         with:
           name: dist

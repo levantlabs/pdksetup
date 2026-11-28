@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Release privacy scan (`scripts/scan_release.py`). It looks for secrets, personal identity, private names and AI attribution in files, history and tags. It runs in a tracked pre-push hook (`.githooks/pre-push`), in CI on every push and pull request (`privacy` workflow), and on the built sdist and wheel before upload. Private configuration stays in a gitignored `.release-remote` file and in repository secrets. See CONTRIBUTING.md.
+- The `publish` workflow now runs the full test matrix and the privacy scan on the release tag before building.
 - `publish` GitHub Actions workflow. It builds from a release tag, checks that the tag matches the package version, runs `twine check --strict`, and uploads with PyPI trusted publishing (no stored token). Creating a GitHub Release publishes to PyPI, and a manual run publishes any tag to TestPyPI or PyPI.
 
 ### Fixed

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Refuse to push anything the release privacy scan flags. CI repeats the scan,
+# but by then a push to main is already public, so this is the real gate.
+# Enable once per clone:  git config core.hooksPath .githooks
+# Needs a gitignored .release-remote (see CONTRIBUTING.md). Bypass only with
+# good reason: git push --no-verify
+root=$(git rev-parse --show-toplevel) || exit 1
+if ! python3 -I "$root/scripts/scan_release.py" "$root" --history; then
+	echo "pre-push: release privacy scan failed; nothing was pushed." >&2
+	exit 1
+fi

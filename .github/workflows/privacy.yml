@@ -1,0 +1,63 @@
+name: privacy
+
+# Release privacy scan (scripts/scan_release.py): secrets, personal identity,
+# private names and AI attribution in the files, the history and the tags.
+# This is the backstop; the local pre-push hook (.githooks/pre-push) is the
+# gate, since a push to main is public before CI runs.
+#
+# Needs repository secrets RELEASE_PRIVATE_NAMES and RELEASE_IDENTITIES.
+# Without them the scan fails instead of passing quietly, except on pull
+# requests from forks, which GitHub never gives secrets: those get the
+# generic checks now and the full scan after merge.
+
+on:
+  push:
+  pull_request:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Commit or tag to scan (default: the triggering commit)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      # The scanner comes from the workflow's own commit, so a release run can
+      # scan a tag that predates the scanner.
+      - name: Check out the scanner
+        uses: actions/checkout@v7
+        with:
+          path: tools
+          sparse-checkout: scripts/scan_release.py
+          sparse-checkout-cone-mode: false
+      - name: Check out what to scan (full history and tags)
+        uses: actions/checkout@v7
+        with:
+          path: target
+          fetch-depth: 0
+          ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Scan files, history and tags
+        env:
+          NAMES: ${{ secrets.RELEASE_PRIVATE_NAMES }}
+          IDENTITIES: ${{ secrets.RELEASE_IDENTITIES }}
+          FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          if [ -n "$NAMES" ]; then
+            RELEASE_PRIVATE_NAMES="$NAMES" RELEASE_IDENTITIES="$IDENTITIES" \
+              python3 -I tools/scripts/scan_release.py target --history
+          elif [ "$FORK_PR" = true ]; then
+            echo "::notice::Pull request from a fork: secrets are unavailable, so private names and commit identities are checked after merge."
+            RELEASE_PRIVATE_NAMES="" python3 -I tools/scripts/scan_release.py target
+          else
+            echo "::error::The RELEASE_PRIVATE_NAMES secret is not set; refusing to pass without it."
+            exit 1
+          fi
