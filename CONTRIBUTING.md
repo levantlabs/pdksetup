@@ -51,7 +51,7 @@ RELEASE_PRIVATE_NAMES="name1 name2"      # names that must never appear
 RELEASE_IDENTITIES="Name <email>"         # allowed commit identities (';'-separated)
 ```
 
-Without a name list the scan refuses to run (`UNARMED`) instead of passing. The
+After creating or changing `.release-remote`, copy it into the repository secrets with `scripts/set_scan_secrets.sh`. It sends the values to `gh secret set` on stdin and prints only their lengths. Without a name list the scan refuses to run (`UNARMED`) instead of passing. The
 scanner also refuses a `.release-remote` that is tracked or not gitignored.
 
 **Before pushing:** enable the pre-push hook once per clone. CI repeats the scan,
