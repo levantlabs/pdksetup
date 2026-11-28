@@ -134,6 +134,16 @@ These are flagged `SIMULATION` in `pdk status`. They're **excluded** from `pdk i
 - **Requirements (checked before anything is changed):** Linux or macOS (Windows: use WSL), `bash`, `python3`, `gzip`, **git ≥ 2.35** (Ubuntu 22.04 ships 2.34; use the [git PPA](https://launchpad.net/~git-core/+archive/ubuntu/ppa) or a newer distro), and a working OpenVAF-Reloaded on PATH (see the OpenVAF and libLLVM steps in the IHP section above; pdksetup runs `openvaf-r --version` to confirm it starts).
 - **Tested:** Linux x86_64 (Ubuntu 24.04) with ngspice 47: `nmos_rvt`, `nfin=3`, `l=20n`, Vgs = Vds = 0.7 V, `tt` gives 37.80 µA per fin, against 37.85 µA in the ASAP7 paper (Clark et al. 2016). macOS is expected to work but is untested.
 - **Simulating:** `export PDK_ROOT=...`, copy or symlink `$PDK_ROOT/asap7/libs.tech/ngspice/.spiceinit` into your simulation directory (it loads the BSIM-CMG plugin), then `.lib $PDK_ROOT/asap7/libs.tech/ngspice/models/asap7.lib tt`. Size devices with integer `nfin`; ASAP7 has a single drawn gate length, `l=20n`. ngspice must be **≥ 44**: older versions can't load the OSDI v0.4 plugin, and `pdk install` flags an older ngspice on PATH (see [Getting a newer ngspice](#getting-a-newer-ngspice)). For Xyce, use `$PDK_ROOT/asap7/libs.tech/xyce/models/asap7.lib`; no plugin is needed.
+- **Check your install:** [`examples/asap7_nmos_check.sp`](https://github.com/levantlabs/pdksetup/blob/main/examples/asap7_nmos_check.sp) simulates one `nmos_rvt` and should print 37.8 µA per fin, against 37.85 µA in the ASAP7 paper. It exercises the whole chain: models, ngspice version, and the compiled BSIM-CMG plugin.
+
+  ```bash
+  mkdir -p ~/sim/asap7 && cd ~/sim/asap7
+  ln -s "$PDK_ROOT/asap7/libs.tech/ngspice/.spiceinit" .
+  curl -sLO https://raw.githubusercontent.com/levantlabs/pdksetup/main/examples/asap7_nmos_check.sp
+  ngspice -b asap7_nmos_check.sp      # expect: -i(vd)/3 = 3.780159e-05
+  ```
+
+  "Could not find library file asap7.lib" means the `.spiceinit` isn't in the current directory or `$HOME`. An error loading the OSDI plugin usually means ngspice is older than 44.
 - **Not pure ASAP7:** IIC adds metal resistors, a MOM capacitor, a thin-film resistor, diodes, a PNP, 1.8 V IO FinFETs and extra gate lengths, all with **assumed parameters**. They are useful for analog exploration but are not part of ASAP7. ASAP7 itself defines only the eight FinFETs at one gate length.
 - **Not included:** the 6-track library (`asap7sc6t_26`), the SRAM memory macros (`asap7_sram_0p0`), CCS Liberty files, and the Calibre decks (not redistributable; available from ASU at http://asap.asu.edu/asap/).
 - **Versions and updates:** the default install is the IIC commit verified above (`46c9966b` on `next_release`, the branch that moved ngspice to BSIM-CMG 107). `pdk check-updates` compares the content of the recipe on `next_release` (scripts, overlay, source pins) with what you installed, so unrelated IIC commits, or the same recipe merged onto `main`, don't show as updates. To install something else: `pdk install asap7 --version next_release` (branch head) or `--version <commit>`.
