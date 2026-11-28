@@ -19,7 +19,7 @@ A Python CLI tool (`pdk`) that downloads, installs, and manages open-source Proc
 | icsprout55 | 55nm | Bulk CMOS | Custom | **Experimental** |
 | icps_minifab | 5–6µm | SOI CMOS (1-metal) | Custom | Stable |
 | siepic_ebeam | — | Silicon photonics | Custom | Stable |
-| asap7 | 7nm | FinFET predictive | Custom | **Simulation only** |
+| asap7 | 7nm | FinFET predictive | IIC recipe | **Simulation only** |
 | asap5 | 5nm | FinFET predictive | Custom | **Simulation only** |
 | freepdk45 | 45nm | Bulk predictive | Custom | **Simulation only** |
 
@@ -41,13 +41,14 @@ pdksetup/
 │   └── installers/
 │       ├── base.py          # Shared: dep checks, temp dir, runtime tool checks
 │       ├── volare.py        # sky130, gf180mcu via volare CLI
-│       └── custom.py        # All other PDKs via git clone with submodules
+│       ├── custom.py        # Most other PDKs via git clone with submodules
+│       └── iic.py           # asap7 via a pinned IIC-OSIC-TOOLS install recipe
 ├── examples/config.toml     # Annotated config template
 ├── tests/                   # pytest suite, mirrors source layout
 └── README.md
 ```
 
-Each installer is selected by the registry entry's `install_strategy` field (`volare` or `custom`). The custom installer further reads the entry's `version_source` to pick its ref-extraction strategy: `github_commit` records `git rev-parse --short HEAD`, while `github_tag` and `github_release` record `git describe --tags --abbrev=0` so that `check-updates` compares like-for-like against the remote.
+Each installer is selected by the registry entry's `install_strategy` field (`volare`, `custom` or `iic_recipe`). The custom installer further reads the entry's `version_source` to pick its ref-extraction strategy: `github_commit` records `git rev-parse --short HEAD`, while `github_tag` and `github_release` record `git describe --tags --abbrev=0` so that `check-updates` compares like-for-like against the remote.
 
 ---
 
@@ -132,6 +133,8 @@ Required for all PDKs: `git`, `python3`.
 ### Runtime tool information
 Reported after a successful install. Each tool in the PDK's registry entry is checked with `shutil.which()` and shown as present (✓) or missing (✗). Missing tools **do not block the install** — they only affect what the user can do with the PDK. For missing tools, a short install hint (apt command or source URL) is printed, drawn from `RUNTIME_TOOL_HINTS` in `pdksetup/installers/base.py`.
 
+A registry entry can also require a minimum major version via `runtime_tool_min_versions` (`(tool, major, reason)`); IHP and ASAP7 require ngspice ≥ 44 for OSDI v0.4 models. Versions are read with `tool_major_version()` using per-tool regexes in `VERSION_PROBES`; a too-old tool is shown as ✗ with its path and version (it still doesn't block the install), and an unreadable version is reported as unknown rather than old.
+
 Example post-install output:
 ```
 ✓ IHP SG13G2 installed.
@@ -153,6 +156,14 @@ A registry entry may carry a `post_install_note` — guidance printed after a su
 ### Post-install build (auto-compile)
 When a registry entry declares `post_install_build_cmd` (+ `post_install_build_cwd`, relative to the install dir), the install runs it automatically whenever the artifacts are missing or stale AND one of `post_install_build_requires` is on PATH — so `pdk install ihp_sg13g2` both compiles the OSDI models on first install (if OpenVAF is present) and recompiles them after a PDK update. The compiler itself is never downloaded (the note points at the project's own prebuilt release binaries for Linux/macOS/Windows — official artifacts only, no third-party taps or mirrors). Build failures — nonzero exit, or the command not being runnable (e.g. no `bash` on Windows) — warn and fall through to the manual note; success is judged by re-checking the artifacts afterwards, not by exit code. When artifacts end up present and fresh, `post_install_ready_note` prints the short simulation-setup hint (env vars + `.spiceinit` placement) so first-time users aren't left without step 3.
 
+### IIC-OSIC-TOOLS recipes (asap7)
+Upstream ASAP7 ships only HSPICE level-72 cards, which ngspice and Xyce can't run directly. The only open converter is IIC-OSIC-TOOLS' `install_asap7.sh`, which assembles `$PDK_ROOT/asap7` from pinned slices of five repos and compiles BSIM-CMG 107 with OpenVAF. `installers/iic.py` runs that script unchanged, apart from one line, rather than reimplementing it:
+
+- **Inputs the Docker build normally supplies.** Pins: the Dockerfile `ARG`s the script references, selected by name so they follow the pinned script. Compiler: `$TOOLS/openvaf/bin/openvaf`, a two-line wrapper that execs `$PDKSETUP_OPENVAF`. Temp directory: the script's single `SRC_DIR=` line is rewritten to read `$PDKSETUP_SRC_DIR`, and the install refuses if that line doesn't appear exactly once. git's detached-HEAD advice is turned off through `GIT_CONFIG_COUNT`, appended so any user settings passed the same way survive.
+- **Safety.** Every cheap check runs before anything on disk changes: bash, python3 and gzip are present; git is ≥ 2.35 (needed for `sparse-checkout set --no-cone`); the compiler actually runs, which catches a broken libLLVM; there's no legacy raw clone (`.git`) in the way; and the platform isn't Windows. The script deletes and recreates `$PDK_ROOT/<output_dir>`, so it runs against a staging root in a `.pdksetup_tmp_*` directory inside `pdk_root`. The result is renamed into place only after the declared `post_install_artifacts` exist, and the previous install is renamed back if the swap fails. The build output contains no absolute staging paths (checked), so the move is safe.
+- **Refs.** `IICRecipe.pin` is the default commit, the one verified end to end. `--version` takes a commit or a branch name. With `pin=None`, the install follows `branch`.
+- **Update detection by content.** The fingerprint is a hash of git object IDs: the overlay tree, the blobs of scripts matching `script_patterns`, and the referenced pins. It's computed with `git rev-parse`/`ls-tree` at install time and through the contents API in `check-updates`, so the two agree by construction (verified at `46c9966b`: `8fdc5e1f2e5edac5` both ways). Unrelated IIC commits don't change it, and neither does the same recipe merged onto another branch. When IIC releases the BSIM-CMG 107 change on `main`, switching `branch` in the registry won't make existing installs report a false update.
+
 ### Post-install links
 IHP's upstream tooling (`.spiceinit`, `xschemrc`, docs) hardcodes `$PDK_ROOT/ihp-sg13g2/...`, i.e. it requires `PDK_ROOT` to directly contain `ihp-sg13g2` — but our clone lives at `<pdk_root>/ihp_sg13g2/ihp-sg13g2/`, one level too deep. Rather than documenting a special IHP-only `PDK_ROOT` (two conflicting meanings of the same variable) or rewriting tracked files (breaks `git pull --ff-only`), the install maintains a relative symlink `<pdk_root>/ihp-sg13g2 → ihp_sg13g2/ihp-sg13g2`, declared via the registry's `post_install_links` field (`(link_name, target)` pairs relative to `pdk_root`). This makes the single tool-wide `PDK_ROOT` correct for all PDKs by construction. Links are created or repaired on every install (wrong/dangling symlinks are replaced; anything that isn't a symlink is never clobbered — a warning is printed instead). `pdk status` flags a broken or missing link with `<name> link: MISSING (reinstall to fix)`. Notes may use a `{root}` placeholder (the resolved `pdk_root`) alongside `{dest}`.
 
@@ -170,7 +181,8 @@ Every install runs in a temp directory (`$PDK_ROOT/.pdksetup_tmp_*`) created by 
 - **`volare`** (sky130, gf180mcu) — no remote query; volare manages versioning itself, so `check-updates` reports `unknown`.
 - **`github_tag`** (ihp_sg13g2, sky90fd) — query GitHub tags API, return the first tag.
 - **`github_release`** (icsprout55) — query GitHub `/releases/latest`; fall back to tags on 404.
-- **`github_commit`** (icps_minifab, siepic_ebeam, asap7, asap5, freepdk45) — query repo metadata for the default branch, then fetch the latest commit on that branch. Returns the 8-char short SHA, matching what `installers/custom.py` records via `git rev-parse --short HEAD`.
+- **`iic_recipe`** (asap7) — compare a content fingerprint of the recipe on the configured branch (see below) with the one recorded at install. Uses five GitHub API calls.
+- **`github_commit`** (icps_minifab, siepic_ebeam, asap5, freepdk45) — query repo metadata for the default branch, then fetch the latest commit on that branch. Returns the 8-char short SHA, matching what `installers/custom.py` records via `git rev-parse --short HEAD`.
 
 Installed versions are read from `$PDK_ROOT/.pdksetup/state.json`, written by every install. HTTP errors (rate limits, timeouts, 404s) degrade per-PDK — one failed lookup does not abort the sweep.
 

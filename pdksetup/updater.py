@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 import requests
 
+from pdksetup.installers.iic import remote_fingerprint
 from pdksetup.registry import PDKEntry
 from pdksetup.state import State
 
@@ -18,6 +19,8 @@ class UpdateResult:
 
 class Updater:
     def check(self, entry: PDKEntry, *, state: State) -> UpdateResult:
+        if entry.version_source == "iic_recipe":
+            return self._check_iic_recipe(entry, state=state)
         pdk_name = entry.name
         installed = state.get_version(pdk_name) or state.get_commit(pdk_name)
         is_installed = state.is_installed(pdk_name)
@@ -75,6 +78,33 @@ class Updater:
             return r.json()["sha"][:8]
         except (requests.RequestException, ValueError, KeyError):
             return None
+
+
+    def _check_iic_recipe(self, entry: PDKEntry, *, state: State) -> UpdateResult:
+        """Compare recipe content, not commit IDs.
+
+        The same recipe on a newer commit (or after IIC merges `next_release`
+        into `main`) has the same fingerprint, so it is not an update.
+        """
+        name = entry.name
+        installed = state.get_commit(name)
+        repo = _repo_path(entry.iic_recipe.repo_url)
+
+        def get_json(path: str):
+            r = requests.get(f"{GITHUB_API}/repos/{repo}/{path}", timeout=10)
+            r.raise_for_status()
+            return r.json()
+
+        try:
+            head, remote_fp = remote_fingerprint(entry.iic_recipe, get_json)
+        except (requests.RequestException, ValueError, KeyError, StopIteration):
+            return UpdateResult(name, installed, None, update_available=False)
+
+        if not state.is_installed(name):
+            return UpdateResult(name, installed, head, update_available=False)
+        if state.get_fingerprint(name) == remote_fp:
+            return UpdateResult(name, installed, installed, update_available=False)
+        return UpdateResult(name, installed, head, update_available=True)
 
 
 def _repo_path(source_url: str) -> str:

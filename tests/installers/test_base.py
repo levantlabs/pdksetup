@@ -88,3 +88,28 @@ def test_runtime_tool_hints_covers_common_tools():
     assert not missing_hints, (
         f"Runtime tools used in registry with no install hint: {missing_hints}"
     )
+
+
+def test_tool_major_version_parses_ngspice(mocker):
+    from pdksetup.installers.base import tool_major_version
+
+    mocker.patch(
+        "pdksetup.installers.base.subprocess.run",
+        return_value=subprocess.CompletedProcess(
+            [], 0, stdout="******\n** ngspice-47 : Circuit level simulation program\n", stderr=""
+        ),
+    )
+    assert tool_major_version("ngspice", "/usr/bin/ngspice") == 47
+
+
+def test_tool_major_version_unknown_tool_is_none():
+    from pdksetup.installers.base import tool_major_version
+
+    assert tool_major_version("klayout", "/usr/bin/klayout") is None
+
+
+def test_tool_major_version_unparseable_or_broken_is_none(mocker):
+    from pdksetup.installers.base import tool_major_version
+
+    mocker.patch("pdksetup.installers.base.subprocess.run", side_effect=OSError("boom"))
+    assert tool_major_version("ngspice", "/usr/bin/ngspice") is None

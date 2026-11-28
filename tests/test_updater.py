@@ -272,3 +272,121 @@ def test_http_error_returns_none_latest(tmp_path: Path, ihp_entry: PDKEntry) -> 
 
     assert result.latest is None
     assert result.update_available is False
+
+
+# --- iic_recipe: content fingerprint, not commit IDs ------------------------
+
+import base64
+
+from pdksetup.installers.iic import recipe_fingerprint, script_env
+from pdksetup.registry import IICRecipe
+
+_API = "https://api.github.com/repos/iic-jku/IIC-OSIC-TOOLS"
+_SCRIPT = 'SRC_DIR="/tmp/x"\nclone "$ASAP7_PDK_R1P7_REPO_COMMIT"\n'
+_DOCKER = 'ARG ASAP7_PDK_R1P7_REPO_COMMIT="58d72c9"\nARG OTHER="1"\n'
+
+
+@pytest.fixture
+def asap7_entry() -> PDKEntry:
+    return PDKEntry(
+        name="asap7",
+        display_name="ASAP7",
+        node="7nm",
+        technology="FinFET",
+        foundry="ASU",
+        install_strategy="iic_recipe",
+        source_url="https://github.com/iic-jku/IIC-OSIC-TOOLS",
+        license="BSD-3-Clause",
+        runtime_tools=(),
+        version_source="iic_recipe",
+        iic_recipe=IICRecipe(
+            repo_url="https://github.com/iic-jku/IIC-OSIC-TOOLS",
+            branch="next_release",
+            pin="46c9966bf02ac5041d9c7911f93e51e9110b1544",
+            script="o/scripts/install_asap7.sh",
+            script_dir="o/scripts",
+            script_patterns=("*asap7*",),
+            overlay="o/asap7",
+            dockerfile="o/Dockerfile",
+            output_dir="asap7",
+        ),
+    )
+
+
+def _b64(text: str) -> str:
+    return base64.b64encode(text.encode()).decode()
+
+
+def _mock_iic_branch(head_sha: str, overlay_tree: str, script_blob: str) -> None:
+    responses.add(responses.GET, f"{_API}/commits/next_release", json={"sha": head_sha})
+    responses.add(
+        responses.GET,
+        f"{_API}/contents/o",
+        json=[{"name": "asap7", "type": "dir", "sha": overlay_tree},
+              {"name": "sky130", "type": "dir", "sha": "zzz"}],
+    )
+    responses.add(
+        responses.GET,
+        f"{_API}/contents/o/scripts",
+        json=[{"name": "install_asap7.sh", "type": "file", "sha": script_blob},
+              {"name": "install_sky130.sh", "type": "file", "sha": "yyy"}],
+    )
+    responses.add(responses.GET, f"{_API}/contents/o/Dockerfile", json={"content": _b64(_DOCKER)})
+    responses.add(
+        responses.GET, f"{_API}/contents/o/scripts/install_asap7.sh", json={"content": _b64(_SCRIPT)}
+    )
+
+
+def _local_fp(overlay_tree: str, script_blob: str) -> str:
+    return recipe_fingerprint(
+        overlay_tree, {"install_asap7.sh": script_blob}, script_env(_DOCKER, _SCRIPT)
+    )
+
+
+@responses.activate
+def test_iic_same_recipe_on_new_commit_is_up_to_date(tmp_path, asap7_entry):
+    """A newer branch head with an identical recipe (e.g. after a merge) is no update."""
+    _mock_iic_branch("9" * 40, overlay_tree="T1", script_blob="B1")
+    state = State(tmp_path)
+    state.record("asap7", version=None, commit="46c9966b", fingerprint=_local_fp("T1", "B1"))
+
+    result = Updater().check(asap7_entry, state=state)
+
+    assert result.update_available is False
+    assert result.latest == "46c9966b"
+
+
+@responses.activate
+def test_iic_changed_recipe_is_an_update(tmp_path, asap7_entry):
+    _mock_iic_branch("9" * 40, overlay_tree="T2", script_blob="B1")
+    state = State(tmp_path)
+    state.record("asap7", version=None, commit="46c9966b", fingerprint=_local_fp("T1", "B1"))
+
+    result = Updater().check(asap7_entry, state=state)
+
+    assert result.update_available is True
+    assert result.installed == "46c9966b"
+    assert result.latest == "99999999"
+
+
+@responses.activate
+def test_iic_legacy_entry_without_fingerprint_reports_update(tmp_path, asap7_entry):
+    _mock_iic_branch("9" * 40, overlay_tree="T1", script_blob="B1")
+    state = State(tmp_path)
+    state.record("asap7", version=None, commit="d24f8b8")  # old raw clone
+
+    result = Updater().check(asap7_entry, state=state)
+
+    assert result.update_available is True
+
+
+@responses.activate
+def test_iic_http_error_degrades_to_unknown(tmp_path, asap7_entry):
+    responses.add(responses.GET, f"{_API}/commits/next_release", status=404)
+    state = State(tmp_path)
+    state.record("asap7", version=None, commit="46c9966b", fingerprint="x")
+
+    result = Updater().check(asap7_entry, state=state)
+
+    assert result.latest is None
+    assert result.update_available is False

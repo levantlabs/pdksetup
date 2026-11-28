@@ -49,6 +49,8 @@ def test_install_strategies():
         "icsprout55",
         "icps_minifab",
         "siepic_ebeam",
+        "asap5",
+        "freepdk45",
     ):
         assert by_name[name].install_strategy == "custom"
 
@@ -75,7 +77,7 @@ def test_ihp_has_osdi_post_install_note():
 
 def test_other_pdks_have_no_post_install_note():
     for pdk in REGISTRY:
-        if pdk.name != "ihp_sg13g2":
+        if pdk.name not in ("ihp_sg13g2", "asap7"):
             assert pdk.post_install_note is None, f"{pdk.name} unexpectedly has a note"
 
 
@@ -95,7 +97,7 @@ def test_ihp_declares_osdi_artifacts():
 
 def test_other_pdks_declare_no_artifacts():
     for pdk in REGISTRY:
-        if pdk.name != "ihp_sg13g2":
+        if pdk.name not in ("ihp_sg13g2", "asap7"):
             assert pdk.post_install_artifacts == ()
 
 
@@ -168,3 +170,33 @@ def test_version_sources():
     assert by_name["icsprout55"].version_source == "github_release"
     assert by_name["icps_minifab"].version_source == "github_commit"
     assert by_name["siepic_ebeam"].version_source == "github_commit"
+
+
+def test_asap7_installs_via_pinned_iic_recipe():
+    by_name = {p.name: p for p in REGISTRY}
+    asap7 = by_name["asap7"]
+    assert asap7.install_strategy == "iic_recipe"
+    assert asap7.version_source == "iic_recipe"
+    recipe = asap7.iic_recipe
+    assert recipe is not None
+    assert recipe.repo_url == "https://github.com/iic-jku/IIC-OSIC-TOOLS"
+    assert recipe.branch == "next_release"
+    # Default install is the commit verified end-to-end (BSIM-CMG 107).
+    assert recipe.pin == "46c9966bf02ac5041d9c7911f93e51e9110b1544"
+    assert recipe.output_dir == "asap7"
+
+
+def test_asap7_declares_the_files_simulators_read():
+    by_name = {p.name: p for p in REGISTRY}
+    assert set(by_name["asap7"].post_install_artifacts) == {
+        "libs.tech/ngspice/models/asap7.lib",
+        "libs.tech/ngspice/osdi/bsimcmg.osdi",
+        "libs.tech/xyce/models/asap7.lib",
+    }
+
+
+def test_osdi_pdks_require_ngspice_44():
+    by_name = {p.name: p for p in REGISTRY}
+    for name in ("ihp_sg13g2", "asap7"):
+        mins = {tool: v for tool, v, _ in by_name[name].runtime_tool_min_versions}
+        assert mins.get("ngspice") == 44, name

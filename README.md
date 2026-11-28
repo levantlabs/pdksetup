@@ -57,6 +57,32 @@ pdk install --all
 
   Once the upstream fix ships in a release, the archive will be self-contained and this step disappears. HBT-only simulation (native VBIC) and layout tools work without this step. `pdk status` reports whether the models are compiled (`OSDI models: compiled` / `OSDI models: MISSING`), and flags them as `STALE` if a PDK update has changed the Verilog-A sources since they were compiled. The installer also maintains a `$PDK_ROOT/ihp-sg13g2` symlink so the PDK's `.spiceinit`, `xschemrc`, and upstream docs resolve with the same `PDK_ROOT` used for every other PDK (set `PDK=ihp-sg13g2` for simulation).
 
+<a id="getting-a-newer-ngspice"></a>
+#### Getting a newer ngspice
+
+IHP SG13G2 and ASAP7 need **ngspice ≥ 44**, and `pdk install` flags an older one on PATH. Distro packages often lag: Ubuntu 24.04 ships 42, and conda-forge is at 41.
+
+- **macOS:** `brew install ngspice` (Homebrew core ships 47).
+- **Linux:** build the official release from source. It takes about 1.5 minutes, needs no root apart from the build dependencies, and OSDI is enabled by default:
+
+  ```bash
+  sudo apt install build-essential bison flex libreadline-dev libxaw7-dev   # Debian/Ubuntu
+  curl -L -o ngspice-47.tar.gz https://sourceforge.net/projects/ngspice/files/ng-spice-rework/47/ngspice-47.tar.gz/download
+  tar xzf ngspice-47.tar.gz && cd ngspice-47
+  mkdir build && cd build
+  ../configure --prefix=$HOME/.local/opt/ngspice-47 --with-readline=yes --disable-debug
+  make -j"$(nproc)" && make install
+  ```
+
+**Put it ahead of the system one on PATH.** The shell runs the first `ngspice` it finds in `$PATH`. Linking the new one into `~/.local/bin`, which comes before `/usr/bin` on most distros, makes it the default and leaves the system copy installed:
+
+```bash
+ln -s ~/.local/opt/ngspice-47/bin/ngspice ~/.local/bin/ngspice
+hash -r && ngspice --version    # should print ngspice-47
+```
+
+If it still prints the old version, `~/.local/bin` isn't early enough in your `PATH`. Check with `type -a ngspice`. To undo, `rm ~/.local/bin/ngspice`.
+
 ### SkyWater SKY90FD — 90nm FDSOI CMOS ⚠️ EXPERIMENTAL
 - **Foundry:** SkyWater Technology
 - **Status:** Alpha — silicon validation ongoing; not yet production-proven
@@ -96,12 +122,21 @@ pdk install --all
 These are flagged `SIMULATION` in `pdk status`. They're **excluded** from `pdk install --all` by default — pass `--include-simulation` to include them, or install by name (`pdk install asap7`) anytime. No foundry offers real silicon on them; they exist for flow development, PPA studies, and education.
 
 #### ASAP7 — 7nm FinFET predictive 🧪 SIMULATION
-- **Source:** https://github.com/The-OpenROAD-Project/asap7
-- **Maintainer:** Arizona State University (VLSI research group)
-- **Runtime tools:** klayout, openroad, yosys
-- **License:** BSD-3-Clause
-- **Notes:** Most-cited academic 7nm PDK. Common starting point for OpenROAD FinFET flows. The repo uses 5 git submodules for the PDK proper (`asap7_pdk_r1p7`) and the 6/7.5-track standard cell libraries — these are cloned automatically via `--recurse-submodules` (expect ~19 GB on disk).
-- **Manual step for Calibre users only:** The Calibre DRC/LVS decks are not in the repo due to licensing. If you use Calibre, download them from http://asap.asu.edu/asap/ (scroll to the bottom) and replace `$PDK_ROOT/asap7/asap7_pdk_r1p7/calibre/` with the downloaded directory. KLayout/OpenROAD flows do not need this step.
+- **Maintainer:** Arizona State University with Arm Research (PDK); install recipe by [IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) (JKU)
+- **Runtime tools:** ngspice (≥ 44), Xyce, klayout, openroad, yosys
+- **License:** BSD-3-Clause (ASAP7); see [ASAP7 licences](#asap7-licences) for the other parts
+- **What you get:** a simulation-ready `$PDK_ROOT/asap7` (~114 MB, about a minute to build) with the eight core FinFETs (`nmos_`/`pmos_` × `lvt`, `rvt`, `slvt`, `sram`) in `tt`/`ff`/`ss` corners for ngspice (BSIM-CMG 107 via OSDI), Xyce (built-in BSIM-CMG 107) and VACASK; the 7.5-track standard cells (LEF, GDS, NLDM Liberty, CDL, Verilog); KLayout tech, DRC and LVS; LibreLane, xschem and pygmid setup.
+- **How it's built:** upstream ASAP7 ships only HSPICE level-72 cards, which ngspice and Xyce can't run as-is. `pdk install asap7` runs IIC-OSIC-TOOLS' own install recipe (`install_asap7.sh`) outside Docker: it fetches pinned slices of `asap7_pdk_r1p7`, `asap7sc7p5t_28`, OpenROAD-flow-scripts, ASAP7_for_KLayout and CMC.jl, converts the cards, and compiles BSIM-CMG 107 with your OpenVAF. **The install executes that third-party script** (one line is patched: its temp directory). It builds in a staging directory and only replaces `$PDK_ROOT/asap7` once the build has fully succeeded. The upstream revisions it used are recorded in `$PDK_ROOT/asap7/SOURCES`.
+- **Requirements (checked before anything is changed):** Linux or macOS (Windows: use WSL), `bash`, `python3`, `gzip`, **git ≥ 2.35** (Ubuntu 22.04 ships 2.34; use the [git PPA](https://launchpad.net/~git-core/+archive/ubuntu/ppa) or a newer distro), and a working OpenVAF-Reloaded on PATH (see the OpenVAF and libLLVM steps in the IHP section above; pdksetup runs `openvaf-r --version` to confirm it starts).
+- **Tested:** Linux x86_64 (Ubuntu 24.04) with ngspice 47: `nmos_rvt`, `nfin=3`, `l=20n`, Vgs = Vds = 0.7 V, `tt` gives 37.80 µA per fin, against 37.85 µA in the ASAP7 paper (Clark et al. 2016). macOS is expected to work but is untested.
+- **Simulating:** `export PDK_ROOT=...`, copy or symlink `$PDK_ROOT/asap7/libs.tech/ngspice/.spiceinit` into your simulation directory (it loads the BSIM-CMG plugin), then `.lib $PDK_ROOT/asap7/libs.tech/ngspice/models/asap7.lib tt`. Size devices with integer `nfin`; ASAP7 has a single drawn gate length, `l=20n`. ngspice must be **≥ 44**: older versions can't load the OSDI v0.4 plugin, and `pdk install` flags an older ngspice on PATH (see [Getting a newer ngspice](#getting-a-newer-ngspice)). For Xyce, use `$PDK_ROOT/asap7/libs.tech/xyce/models/asap7.lib`; no plugin is needed.
+- **Not pure ASAP7:** IIC adds metal resistors, a MOM capacitor, a thin-film resistor, diodes, a PNP, 1.8 V IO FinFETs and extra gate lengths, all with **assumed parameters**. They are useful for analog exploration but are not part of ASAP7. ASAP7 itself defines only the eight FinFETs at one gate length.
+- **Not included:** the 6-track library (`asap7sc6t_26`), the SRAM macros, CCS Liberty files, and the Calibre decks (not redistributable; available from ASU at http://asap.asu.edu/asap/).
+- **Versions and updates:** the default install is the IIC commit verified above (`46c9966b` on `next_release`, the branch that moved ngspice to BSIM-CMG 107). `pdk check-updates` compares the content of the recipe on `next_release` (scripts, overlay, source pins) with what you installed, so unrelated IIC commits, or the same recipe merged onto `main`, don't show as updates. To install something else: `pdk install asap7 --version next_release` (branch head) or `--version <commit>`.
+- **Upgrading from pdksetup ≤ 0.2.0:** older versions cloned the raw 19 GB upstream repo into the same directory, and `pdk install asap7` refuses to overwrite it. Run `pdk uninstall asap7` first.
+
+<a id="asap7-licences"></a>
+**ASAP7 licences.** ASAP7 PDK and cell libraries: BSD-3-Clause (© 2020 L. T. Clark, V. Vashishtha, Arizona State University). IIC-OSIC-TOOLS recipe and overlay: Apache-2.0 (H. Pretl, JKU). ASAP7_for_KLayout: BSD-2-Clause. OpenROAD-flow-scripts files: see `libs.tech/librelane/common/LICENSE.orfs`. **BSIM-CMG 107.0.0** (compiled on your machine from CedarEDA/CMC.jl): © 2012 Regents of the University of California, royalty-free with conditions. No charge for the UC code itself. Acknowledge UC in documentation of products based on it. Obey U.S. export rules. Reproduce its copyright notices. The full text is in `$PDK_ROOT/asap7/libs.tech/verilog-a/bsimcmg/`. BSIM-CMG was developed by the BSIM Group at the University of California, Berkeley (Prof. Chenming Hu). This summary is not legal advice.
 
 #### ASAP5 — 5nm FinFET predictive 🧪 SIMULATION
 - **Source:** https://github.com/The-OpenROAD-Project-Attic/ASAP5
@@ -142,13 +177,14 @@ Install a PDK, or install many with `--all`.
 | `--all` | Install every **fabricatable** PDK in the registry. Simulation-only PDKs (ASAP7, ASAP5, FreePDK45) are excluded unless `--include-simulation` is also passed |
 | `--skip-experimental` | With `--all`, skip SKY90FD and ICsprout 55nm |
 | `--include-simulation` | With `--all`, also install simulation-only PDKs |
-| `--version TEXT` | Pin a specific version. **Volare-managed PDKs only** (sky130, gf180mcu); errors if combined with any other PDK |
+| `--version TEXT` | Pin a specific version: a volare version for sky130/gf180mcu, or an IIC-OSIC-TOOLS commit or branch for asap7. Errors if combined with any other PDK |
 
 Examples:
 ```bash
 pdk install sky130                                # single fabricatable PDK
 pdk install asap7                                 # single simulation PDK (no flag needed)
-pdk install sky130 --version 0.0.486              # pin a version (volare only)
+pdk install sky130 --version 0.0.486              # pin a version (volare)
+pdk install asap7 --version next_release          # asap7 from the IIC branch head
 pdk install --all                                 # all fabricatable PDKs (7 total)
 pdk install --all --skip-experimental             # stable fabricatable only
 pdk install --all --include-simulation            # fabricatable + ASAP7/ASAP5/FreePDK45
@@ -308,7 +344,8 @@ Simulation-only PDKs:
 | Tool | asap7 | asap5 | freepdk45 |
 |---|---|---|---|
 | KLayout | ✓ | ✓ | ✓ |
-| ngspice | — | — | ✓ |
+| ngspice | ✓ (≥ 44) | — | ✓ |
+| Xyce | ✓ | — | — |
 | OpenROAD | ✓ (primary) | ✓ (primary) | ✓ |
 | Yosys | ✓ | ✓ | ✓ |
 

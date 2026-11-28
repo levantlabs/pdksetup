@@ -102,3 +102,16 @@ def test_remove_keeps_other_entries(tmp_path):
     state.record("asap7", version=None, commit="abc12345")
     state.remove("ihp_sg13g2")
     assert state.is_installed("asap7") is True
+
+
+def test_record_and_read_fingerprint(tmp_path):
+    state = State(tmp_path)
+    state.record("asap7", version=None, commit="46c9966b", fingerprint="fp1")
+    assert state.get_fingerprint("asap7") == "fp1"
+    assert state.get_commit("asap7") == "46c9966b"
+
+
+def test_fingerprint_absent_for_legacy_entries(tmp_path):
+    state = State(tmp_path)
+    state.record("asap7", version=None, commit="d24f8b8")
+    assert state.get_fingerprint("asap7") is None

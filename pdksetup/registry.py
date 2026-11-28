@@ -1,8 +1,32 @@
 from dataclasses import dataclass
 from typing import Literal
 
-InstallStrategy = Literal["volare", "custom"]
-VersionSource = Literal["volare", "github_release", "github_tag", "github_commit", "none"]
+InstallStrategy = Literal["volare", "custom", "iic_recipe"]
+VersionSource = Literal[
+    "volare", "github_release", "github_tag", "github_commit", "iic_recipe", "none"
+]
+
+
+@dataclass(frozen=True)
+class IICRecipe:
+    """A PDK install recipe from IIC-OSIC-TOOLS, run outside their Docker build.
+
+    All paths are relative to the root of `repo_url`. `pin` is the default
+    commit (None follows `branch`); `branch` is what `check-updates` compares
+    against. Updates are detected by a fingerprint of the recipe's content
+    (overlay tree, matching scripts, the Dockerfile pins the script uses), so
+    the same recipe on a different commit or branch is not an update.
+    """
+
+    repo_url: str
+    branch: str
+    pin: str | None
+    script: str
+    script_dir: str
+    script_patterns: tuple[str, ...]
+    overlay: str
+    dockerfile: str
+    output_dir: str  # directory the script creates under $PDK_ROOT
 
 
 @dataclass(frozen=True)
@@ -45,6 +69,11 @@ class PDKEntry:
     # Short hint printed when all artifacts exist (fresh) after an install —
     # the "what now" for simulation setup. Supports {dest}/{root} placeholders.
     post_install_ready_note: str | None = None
+    # Runtime tools that must be at least a given major version, with the
+    # reason shown when they're too old: (tool, min_major, reason).
+    runtime_tool_min_versions: tuple[tuple[str, int, str], ...] = ()
+    # Only for install_strategy="iic_recipe".
+    iic_recipe: IICRecipe | None = None
 
 
 # ngspice can only simulate SG13G2 MOSFETs, resistors, and varactors through
@@ -90,6 +119,47 @@ To simulate with ngspice:
   export PDK=ihp-sg13g2
 and copy or symlink {root}/ihp-sg13g2/libs.tech/ngspice/.spiceinit into your
 simulation directory or $HOME (ngspice only reads it from there)."""
+
+
+# OSDI models compiled by OpenVAF-Reloaded use the OSDI v0.4 interface.
+NGSPICE_OSDI_MIN = ("ngspice", 44, "OSDI v0.4 models")
+
+
+IIC_OSIC_TOOLS = "https://github.com/iic-jku/IIC-OSIC-TOOLS"
+
+# Upstream ASAP7 ships only HSPICE level-72 cards, which neither ngspice nor
+# Xyce can run as-is. IIC-OSIC-TOOLS' install recipe is the only open converter:
+# it assembles $PDK_ROOT/asap7 from pinned slices of five repos, converts the
+# cards for ngspice/Xyce/VACASK, and compiles BSIM-CMG 107 to OSDI. We run that
+# recipe as-is (one line patched: its temp dir) rather than reimplementing it.
+# The pin is the commit verified end to end: nmos_rvt at nfin=3, Vgs=Vds=0.7 V
+# gives 37.80 uA/fin in ngspice 47 vs 37.85 uA/fin in the ASAP7 paper.
+ASAP7_RECIPE = IICRecipe(
+    repo_url=IIC_OSIC_TOOLS,
+    branch="next_release",
+    pin="46c9966bf02ac5041d9c7911f93e51e9110b1544",
+    script="_build/images/open_pdks/scripts/install_asap7.sh",
+    script_dir="_build/images/open_pdks/scripts",
+    script_patterns=("*asap7*", "*bsimcmg*"),
+    overlay="_build/images/open_pdks/asap7",
+    dockerfile="_build/images/open_pdks/Dockerfile",
+    output_dir="asap7",
+)
+
+ASAP7_MISSING_NOTE = """\
+The ASAP7 simulation models are missing from {dest}.
+Reinstall with `pdk install asap7` (needs OpenVAF-Reloaded on PATH)."""
+
+ASAP7_SIM_READY_NOTE = """\
+To simulate with ngspice:
+  export PDK_ROOT={root}
+and copy or symlink {dest}/libs.tech/ngspice/.spiceinit into your simulation
+directory or $HOME, then load the models in your netlist:
+  .lib $PDK_ROOT/asap7/libs.tech/ngspice/models/asap7.lib tt   (or ff, ss)
+Xyce: .lib $PDK_ROOT/asap7/libs.tech/xyce/models/asap7.lib tt (built-in BSIM-CMG,
+no plugin). Devices nmos_/pmos_{{lvt,rvt,slvt,sram}}: size with nfin, l=20n.
+Note: this install includes IIC-OSIC-TOOLS additions (passives, 1.8 V devices,
+extra gate lengths) with assumed parameters; they are not part of ASAP7."""
 
 
 REGISTRY: list[PDKEntry] = [
@@ -142,6 +212,7 @@ REGISTRY: list[PDKEntry] = [
         post_install_build_cwd="ihp-sg13g2/libs.tech/verilog-a",
         post_install_build_requires=("openvaf-r", "openvaf"),
         post_install_ready_note=IHP_SIM_READY_NOTE,
+        runtime_tool_min_versions=(NGSPICE_OSDI_MIN,),
     ),
     PDKEntry(
         name="sky90fd",
@@ -199,13 +270,23 @@ REGISTRY: list[PDKEntry] = [
         display_name="ASAP7 (predictive)",
         node="7nm",
         technology="FinFET predictive",
-        foundry="Arizona State University (academic)",
-        install_strategy="custom",
-        source_url="https://github.com/The-OpenROAD-Project/asap7",
+        foundry="Arizona State University / Arm Research (academic)",
+        install_strategy="iic_recipe",
+        source_url=IIC_OSIC_TOOLS,
         license="BSD-3-Clause",
-        runtime_tools=("klayout", "openroad", "yosys"),
-        version_source="github_commit",
+        runtime_tools=("ngspice", "Xyce", "klayout", "openroad", "yosys"),
+        version_source="iic_recipe",
         fabricatable=False,
+        iic_recipe=ASAP7_RECIPE,
+        post_install_note=ASAP7_MISSING_NOTE,
+        post_install_artifacts=(
+            "libs.tech/ngspice/models/asap7.lib",
+            "libs.tech/ngspice/osdi/bsimcmg.osdi",
+            "libs.tech/xyce/models/asap7.lib",
+        ),
+        post_install_label="simulation models",
+        post_install_ready_note=ASAP7_SIM_READY_NOTE,
+        runtime_tool_min_versions=(NGSPICE_OSDI_MIN,),
     ),
     PDKEntry(
         name="asap5",

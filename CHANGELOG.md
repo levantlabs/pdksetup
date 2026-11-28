@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **ASAP7 is now simulation-ready.** `pdk install asap7` no longer clones the raw 19 GB upstream repo, whose HSPICE level-72 cards ngspice and Xyce can't run. It runs IIC-OSIC-TOOLS' ASAP7 install recipe at a pinned, end-to-end-verified commit (`46c9966b` on `next_release`). The result is a ~114 MB `$PDK_ROOT/asap7` with ngspice (BSIM-CMG 107 via OSDI), Xyce and VACASK model libraries, the 7.5-track standard cells, and KLayout/LibreLane/xschem setup. Verified with ngspice 47: `nmos_rvt` gives 37.80 µA/fin against 37.85 µA/fin in the ASAP7 paper. Requires git ≥ 2.35, bash, python3, gzip and a working OpenVAF-Reloaded. All of these are checked before anything is changed. Linux/macOS only (Windows: WSL). Existing raw clones must be removed with `pdk uninstall asap7` first.
+- `--version` now also accepts an IIC-OSIC-TOOLS commit or branch for asap7.
+
+### Added
+- `iic_recipe` install strategy and version source. Recipes run with their Docker-supplied inputs (Dockerfile pins, compiler wrapper, private temp dir) and build in staging before an atomic swap. Update checks compare a content fingerprint of the recipe, so unrelated upstream commits and branch merges don't show as updates.
+- Version-aware runtime tool checks: registry entries can require a minimum major version (`runtime_tool_min_versions`). IHP SG13G2 and ASAP7 require ngspice ≥ 44, and an older ngspice on PATH is flagged with its path and version.
+- README: "Getting a newer ngspice". Homebrew on macOS, or a verified build from source on Linux (ngspice 47, about 1.5 minutes, OSDI on by default), plus how to put it ahead of the system copy on PATH.
+
 ## [0.2.0] - 2026-08-24
 
 ### Added

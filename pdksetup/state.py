@@ -28,14 +28,27 @@ class State:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._path.write_text(json.dumps(data, indent=2))
 
-    def record(self, name: str, *, version: str | None, commit: str | None = None) -> None:
+    def record(
+        self,
+        name: str,
+        *,
+        version: str | None,
+        commit: str | None = None,
+        fingerprint: str | None = None,
+    ) -> None:
         data = self._read()
-        data[name] = {
+        entry = {
             "version": version,
             "commit": commit,
             "installed_at": datetime.now(timezone.utc).isoformat(),
         }
+        if fingerprint is not None:
+            entry["fingerprint"] = fingerprint
+        data[name] = entry
         self._write(data)
+
+    def get_fingerprint(self, name: str) -> str | None:
+        return self._read().get(name, {}).get("fingerprint")
 
     def remove(self, name: str) -> None:
         data = self._read()

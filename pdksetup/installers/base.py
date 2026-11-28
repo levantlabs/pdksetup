@@ -1,10 +1,10 @@
+import re
 import shutil
 import subprocess
 import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-
 
 INSTALL_DEPS = ["git", "python3"]  # required by all installers
 
@@ -20,7 +20,32 @@ RUNTIME_TOOL_HINTS: dict[str, str] = {
     "netgen": "apt install netgen-lvs",
     "openroad": "https://github.com/The-OpenROAD-Project/OpenROAD",
     "yosys": "apt install yosys  |  https://github.com/YosysHQ/yosys",
+    "Xyce": "https://xyce.sandia.gov",
 }
+
+# How to read a tool's major version: regex applied to `<tool> --version`
+# output. Tools not listed here are only checked for presence.
+VERSION_PROBES: dict[str, str] = {
+    "ngspice": r"ngspice-(\d+)",
+}
+
+
+def tool_major_version(tool: str, path: str) -> int | None:
+    """Major version of the tool at `path`, or None if it can't be determined.
+
+    Never raises: an unreadable version is reported as unknown, not as old.
+    """
+    pattern = VERSION_PROBES.get(tool)
+    if pattern is None:
+        return None
+    try:
+        proc = subprocess.run(
+            [path, "--version"], capture_output=True, text=True, timeout=10, check=False
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = re.search(pattern, (proc.stdout or "") + (proc.stderr or ""))
+    return int(match.group(1)) if match else None
 
 
 def check_runtime_tools(tools: tuple[str, ...]) -> list[tuple[str, str | None]]:

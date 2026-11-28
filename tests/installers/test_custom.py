@@ -27,7 +27,7 @@ def test_install_clones_repo_if_not_present(mocker, tmp_path, pdk_name, source_u
     assert len(clone_calls) == 1
     # The source URL should appear somewhere in the clone command.
     assert source_url in clone_calls[0].args[0]
-    # Submodules must be recursed so PDKs like ASAP7 don't clone empty.
+    # Submodules must be recursed so submodule-based repos don't clone empty.
     assert "--recurse-submodules" in clone_calls[0].args[0]
 
 
@@ -112,8 +112,8 @@ def test_install_default_strategy_is_commit(mocker, tmp_path):
         return_value=MagicMock(returncode=0, stdout="abc1234\n"),
     )
     ref = CustomInstaller().install(
-        "asap7",
-        source_url="https://github.com/The-OpenROAD-Project/asap7",
+        "asap5",
+        source_url="https://github.com/The-OpenROAD-Project-Attic/ASAP5",
         pdk_root=tmp_path,
     )
     assert ref == "abc1234"

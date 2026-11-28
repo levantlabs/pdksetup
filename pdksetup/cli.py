@@ -16,8 +16,10 @@ from pdksetup.installers.base import (
     RUNTIME_TOOL_HINTS,
     check_deps,
     check_runtime_tools,
+    tool_major_version,
 )
 from pdksetup.installers.custom import CustomInstaller
+from pdksetup.installers.iic import IICRecipeInstaller
 from pdksetup.installers.volare import VolareInstaller
 from pdksetup.registry import REGISTRY, REGISTRY_BY_NAME, PDKEntry
 from pdksetup.state import State
@@ -196,8 +198,22 @@ def _print_runtime_tools(pdk: PDKEntry) -> None:
     console.print("")
     console.print("Runtime tools for this PDK:")
     missing: list[str] = []
+    minimums = {tool: (major, why) for tool, major, why in pdk.runtime_tool_min_versions}
     for name, path in check_runtime_tools(pdk.runtime_tools):
-        if path:
+        if path and name in minimums:
+            major, why = minimums[name]
+            found = tool_major_version(name, path)
+            if found is not None and found < major:
+                console.print(
+                    f"  [red]✗[/red] {name}  ({path} is {name}-{found}; "
+                    f"needs ≥ {major} for {why}; distro packages are often older — "
+                    f"see the README's \"Getting a newer {name}\")"
+                )
+                missing.append(name)
+                continue
+            label = f"{path}, {name}-{found}" if found is not None else path
+            console.print(f"  [green]✓[/green] {name}  [dim]({label})[/dim]")
+        elif path:
             console.print(f"  [green]✓[/green] {name}  [dim]({path})[/dim]")
         else:
             hint = RUNTIME_TOOL_HINTS.get(name)
@@ -237,6 +253,16 @@ def _install_and_record(
             state.record(pdk.name, version=None, commit=installed_ref)
         else:
             state.record(pdk.name, version=installed_ref)
+        installed_version = installed_ref
+    elif pdk.install_strategy == "iic_recipe":
+        installed_ref, fingerprint = IICRecipeInstaller().install(
+            pdk.name,
+            recipe=pdk.iic_recipe,
+            pdk_root=config.pdk_root,
+            artifacts=pdk.post_install_artifacts,
+            version=version,
+        )
+        state.record(pdk.name, version=None, commit=installed_ref, fingerprint=fingerprint)
         installed_version = installed_ref
     else:
         raise ValueError(f"Unknown install_strategy {pdk.install_strategy!r}")
@@ -311,7 +337,12 @@ def main(ctx: click.Context, pdk_root: str | None, config_path: str | None) -> N
     is_flag=True,
     help="Include simulation-only PDKs (ASAP7, ASAP5, FreePDK45) when using --all.",
 )
-@click.option("--version", default=None, help="Specific version to install (volare only).")
+@click.option(
+    "--version",
+    default=None,
+    help="Version to install: a volare version (sky130, gf180mcu) or an "
+    "IIC-OSIC-TOOLS commit/branch (asap7).",
+)
 @_PDK_ROOT_OPTION
 @_HERE_OPTION
 @_CONFIG_OPTION
@@ -356,9 +387,12 @@ def install(
             )
         targets = [pdk]
 
-    if version is not None and any(p.install_strategy != "volare" for p in targets):
+    if version is not None and any(
+        p.install_strategy not in ("volare", "iic_recipe") for p in targets
+    ):
         raise click.UsageError(
-            "--version only supported for volare-installed PDKs (sky130, gf180mcu)"
+            "--version only supported for volare-installed PDKs (sky130, gf180mcu) "
+            "and asap7 (an IIC-OSIC-TOOLS commit or branch)"
         )
 
     failures: list[tuple[PDKEntry, Exception]] = []
@@ -547,6 +581,7 @@ def check_updates(
     table.add_column("Flags", overflow="fold", no_wrap=False)
 
     recompile_after_update: list[PDKEntry] = []
+    recipe_updates: list[PDKEntry] = []
     for pdk in targets:
         installed = state.is_installed(pdk.name)
         flag = _pdk_flags(pdk, installed=installed, pdk_root=Path(cfg.pdk_root))
@@ -557,7 +592,10 @@ def check_updates(
         if result.update_available:
             status_text = "[yellow]update available[/yellow]"
             dest = Path(cfg.pdk_root) / pdk.name
-            if pdk.post_install_artifacts and not _missing_post_install_artifacts(
+            if pdk.install_strategy == "iic_recipe":
+                # A reinstall rebuilds everything, so no recompile hint.
+                recipe_updates.append(pdk)
+            elif pdk.post_install_artifacts and not _missing_post_install_artifacts(
                 pdk, dest
             ):
                 recompile_after_update.append(pdk)
@@ -574,6 +612,17 @@ def check_updates(
         )
 
     console.print(table)
+
+    for pdk in recipe_updates:
+        recipe = pdk.iic_recipe
+        verified = (recipe.pin or "")[:8]
+        console.print(
+            f"[dim]{pdk.name}: the IIC-OSIC-TOOLS recipe on {recipe.branch} has "
+            f"changed since your install. `pdk install {pdk.name}` installs the "
+            f"commit this pdksetup verified ({verified}); to take the newer recipe, "
+            f"run `pdk install {pdk.name} --version {recipe.branch}` (not yet "
+            f"verified by pdksetup).[/dim]"
+        )
 
     for pdk in recompile_after_update:
         console.print(

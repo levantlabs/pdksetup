@@ -1,11 +1,21 @@
 import dataclasses
 import os
 
+import pytest
 from click.testing import CliRunner
 
 from pdksetup.cli import main
 from pdksetup.registry import REGISTRY_BY_NAME
 from pdksetup.updater import UpdateResult
+
+
+@pytest.fixture(autouse=True)
+def _no_real_tool_version_probes(mocker):
+    """Keep CLI tests hermetic: never run the host's real ngspice --version.
+
+    Tests that exercise version checks patch tool_major_version themselves.
+    """
+    mocker.patch("pdksetup.cli.tool_major_version", return_value=None)
 
 
 def test_help_exits_zero():
@@ -805,15 +815,18 @@ def test_install_all_with_include_simulation_includes_sim_pdks(mocker, tmp_path)
     )
     mocker.patch("pdksetup.cli.VolareInstaller")
     mock_custom = mocker.patch("pdksetup.cli.CustomInstaller")
+    mock_iic = mocker.patch("pdksetup.cli.IICRecipeInstaller")
     mocker.patch("pdksetup.cli.State")
     mock_custom.return_value.install.return_value = "sha"
+    mock_iic.return_value.install.return_value = ("46c9966b", "fp")
 
     result = CliRunner().invoke(main, ["install", "--all", "--include-simulation"])
     assert result.exit_code == 0, result.output
     installed_custom = [
         c.args[0] for c in mock_custom.return_value.install.call_args_list
     ]
-    assert "asap7" in installed_custom
+    installed_iic = [c.args[0] for c in mock_iic.return_value.install.call_args_list]
+    assert "asap7" in installed_iic
     assert "asap5" in installed_custom
     assert "freepdk45" in installed_custom
 
@@ -830,7 +843,7 @@ def test_status_flags_simulation_pdks(mocker, tmp_path):
 
 
 def test_install_single_simulation_pdk_works_without_flag(mocker, tmp_path):
-    """`pdk install asap7` (single arg) should work — the flag only gates --all."""
+    """`pdk install asap5` (single arg) should work — the flag only gates --all."""
     mocker.patch(
         "pdksetup.cli.Config.load",
         return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
@@ -838,7 +851,7 @@ def test_install_single_simulation_pdk_works_without_flag(mocker, tmp_path):
     mock_custom = mocker.patch("pdksetup.cli.CustomInstaller")
     mocker.patch("pdksetup.cli.State")
     mock_custom.return_value.install.return_value = "sha"
-    result = CliRunner().invoke(main, ["install", "asap7"])
+    result = CliRunner().invoke(main, ["install", "asap5"])
     assert result.exit_code == 0, result.output
     assert mock_custom.return_value.install.called
 
@@ -973,3 +986,155 @@ def test_pdk_root_on_subcommand_wins_over_group(tmp_path):
     assert result.exit_code == 0, result.output
     assert str(sub_root) in result.output
     assert str(group_root) not in result.output
+
+
+# --- asap7 via the IIC-OSIC-TOOLS recipe ------------------------------------
+
+
+def _cfg(mocker, tmp_path):
+    mocker.patch(
+        "pdksetup.cli.Config.load",
+        return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
+    )
+
+
+def test_install_asap7_records_commit_and_fingerprint(mocker, tmp_path):
+    _cfg(mocker, tmp_path)
+    mock_iic = mocker.patch("pdksetup.cli.IICRecipeInstaller")
+    mock_iic.return_value.install.return_value = ("46c9966b", "fp123")
+    mock_state = mocker.patch("pdksetup.cli.State").return_value
+
+    result = CliRunner().invoke(main, ["install", "asap7"])
+
+    assert result.exit_code == 0, result.output
+    kwargs = mock_iic.return_value.install.call_args.kwargs
+    assert kwargs["version"] is None
+    assert "libs.tech/ngspice/osdi/bsimcmg.osdi" in kwargs["artifacts"]
+    mock_state.record.assert_called_with(
+        "asap7", version=None, commit="46c9966b", fingerprint="fp123"
+    )
+
+
+def test_install_asap7_accepts_version_for_iic_commit(mocker, tmp_path):
+    _cfg(mocker, tmp_path)
+    mock_iic = mocker.patch("pdksetup.cli.IICRecipeInstaller")
+    mock_iic.return_value.install.return_value = ("abc12345", "fp")
+    mocker.patch("pdksetup.cli.State")
+
+    result = CliRunner().invoke(main, ["install", "asap7", "--version", "next_release"])
+
+    assert result.exit_code == 0, result.output
+    assert mock_iic.return_value.install.call_args.kwargs["version"] == "next_release"
+
+
+def test_install_asap7_prereq_failure_is_reported_and_exits_nonzero(mocker, tmp_path):
+    from pdksetup.installers.iic import RecipeError
+
+    _cfg(mocker, tmp_path)
+    mock_iic = mocker.patch("pdksetup.cli.IICRecipeInstaller")
+    mock_iic.return_value.install.side_effect = RecipeError(
+        "ASAP7 install prerequisites not met (nothing was changed):\n  - OpenVAF not found"
+    )
+    mocker.patch("pdksetup.cli.State")
+
+    result = CliRunner().invoke(main, ["install", "asap7"])
+
+    assert result.exit_code != 0
+    assert "OpenVAF not found" in result.output
+    assert "nothing was changed" in result.output
+
+
+def test_runtime_tools_flag_ngspice_too_old(mocker, tmp_path):
+    _cfg(mocker, tmp_path)
+    mock_iic = mocker.patch("pdksetup.cli.IICRecipeInstaller")
+    mock_iic.return_value.install.return_value = ("46c9966b", "fp")
+    mocker.patch("pdksetup.cli.State")
+    mocker.patch(
+        "pdksetup.cli.check_runtime_tools",
+        side_effect=lambda tools: [(t, f"/usr/bin/{t}") for t in tools],
+    )
+    mocker.patch("pdksetup.cli.tool_major_version", return_value=42)
+
+    result = CliRunner().invoke(main, ["install", "asap7"])
+
+    assert result.exit_code == 0, result.output
+    assert "/usr/bin/ngspice is ngspice-42" in result.output
+    assert "needs ≥ 44" in result.output
+    # The distro hint ("apt install ngspice") is what got the old one; point
+    # at the README's upgrade steps instead.
+    assert "apt install ngspice" not in result.output
+    assert "README" in result.output
+
+
+def test_runtime_tools_show_ngspice_version_when_ok(mocker, tmp_path):
+    _cfg(mocker, tmp_path)
+    mock_iic = mocker.patch("pdksetup.cli.IICRecipeInstaller")
+    mock_iic.return_value.install.return_value = ("46c9966b", "fp")
+    mocker.patch("pdksetup.cli.State")
+    mocker.patch(
+        "pdksetup.cli.check_runtime_tools",
+        side_effect=lambda tools: [(t, f"/usr/bin/{t}") for t in tools],
+    )
+    mocker.patch("pdksetup.cli.tool_major_version", return_value=47)
+
+    result = CliRunner().invoke(main, ["install", "asap7"])
+
+    assert "ngspice-47" in result.output
+    assert "needs ≥" not in result.output
+
+
+def test_runtime_tools_unknown_version_is_not_flagged(mocker, tmp_path):
+    """If the version can't be read, don't claim it's too old."""
+    _cfg(mocker, tmp_path)
+    mock_iic = mocker.patch("pdksetup.cli.IICRecipeInstaller")
+    mock_iic.return_value.install.return_value = ("46c9966b", "fp")
+    mocker.patch("pdksetup.cli.State")
+    mocker.patch(
+        "pdksetup.cli.check_runtime_tools",
+        side_effect=lambda tools: [(t, f"/usr/bin/{t}") for t in tools],
+    )
+    mocker.patch("pdksetup.cli.tool_major_version", return_value=None)
+
+    result = CliRunner().invoke(main, ["install", "asap7"])
+
+    assert "needs ≥" not in result.output
+
+
+def _mock_check_updates_asap7(mocker, tmp_path, *, update_available):
+    _cfg(mocker, tmp_path)
+    mocker.patch("pdksetup.cli.State.is_installed", return_value=True)
+    mocker.patch("pdksetup.cli.State.list_installed", return_value=["asap7"])
+    mocker.patch(
+        "pdksetup.cli.Updater.check",
+        return_value=UpdateResult(
+            pdk_name="asap7",
+            installed="46c9966b",
+            latest="99999999" if update_available else "46c9966b",
+            update_available=update_available,
+        ),
+    )
+    for rel in REGISTRY_BY_NAME["asap7"].post_install_artifacts:
+        f = tmp_path / "asap7" / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("x")
+
+
+def test_check_updates_asap7_names_the_command_that_takes_the_update(mocker, tmp_path):
+    """A plain reinstall returns to the pin, so the hint must name --version."""
+    _mock_check_updates_asap7(mocker, tmp_path, update_available=True)
+
+    result = CliRunner().invoke(main, ["check-updates", "asap7"])
+
+    assert result.exit_code == 0, result.output
+    out = " ".join(result.output.split())
+    assert "pdk install asap7 --version next_release" in out
+    assert "46c9966b" in out  # the verified default, so users know what plain install gives
+    assert "recompile" not in out.lower()  # an IIC reinstall rebuilds everything
+
+
+def test_check_updates_asap7_up_to_date_prints_no_hint(mocker, tmp_path):
+    _mock_check_updates_asap7(mocker, tmp_path, update_available=False)
+
+    result = CliRunner().invoke(main, ["check-updates", "asap7"])
+
+    assert "--version" not in result.output
