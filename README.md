@@ -7,9 +7,13 @@ A CLI tool for installing and managing 10 open-source Process Design Kits (PDKs)
 **Prerequisites:** Python 3.11+, `git`
 
 ```bash
-pip install -e .
+pipx install pdksetup      # or: pip install pdksetup
 pdk install --all
 ```
+
+[pipx](https://pipx.pypa.io) installs command-line tools like `pdk` into their own isolated environment and puts them on your PATH. Upgrade later with `pipx upgrade pdksetup` (or `pip install -U pdksetup`).
+
+**Development:** clone the repo, then run `pip install -e ".[dev]"` and `pytest`.
 
 **Recommended for SKY130, GF180MCU, and IHP SG13G2:** Use [IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS), a Docker image that ships all three with their full EDA tool stacks pre-installed. This tool complements it by covering the remaining PDKs and providing unified status/update commands across all ten (seven fabricatable plus three simulation-only).
 
