@@ -50,5 +50,10 @@ Issues = "https://github.com/levantlabs/pdksetup/issues"
 [project.scripts]
 pdk = "pdksetup.cli:main"
 
+# Name the package explicitly: automatic discovery refuses to build when other
+# top-level directories (e.g. a local PDK test root) sit next to pdksetup/.
+[tool.setuptools.packages.find]
+include = ["pdksetup*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
