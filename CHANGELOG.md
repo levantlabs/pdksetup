@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-28
+
 ### Changed
 - **ASAP7 is now simulation-ready.** `pdk install asap7` no longer clones the raw 19 GB upstream repo, whose HSPICE level-72 cards ngspice and Xyce can't run. It runs IIC-OSIC-TOOLS' ASAP7 install recipe at a pinned, end-to-end-verified commit (`46c9966b` on `next_release`). The result is a ~114 MB `$PDK_ROOT/asap7` with ngspice (BSIM-CMG 107 via OSDI), Xyce and VACASK model libraries, the 7.5-track standard cells, and KLayout/LibreLane/xschem setup. Verified with ngspice 47: `nmos_rvt` gives 37.80 µA/fin against 37.85 µA/fin in the ASAP7 paper. Requires git ≥ 2.35, bash, python3, gzip and a working OpenVAF-Reloaded. All of these are checked before anything is changed. Linux/macOS only (Windows: WSL). Existing raw clones must be removed with `pdk uninstall asap7` first.
 - `--version` now also accepts an IIC-OSIC-TOOLS commit or branch for asap7.
@@ -43,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Graceful HTTP failure for `check-updates` (per-PDK degradation, not abort).
 - 96 pytest tests covering the registry, config, state, updater, installers, and CLI.
 
-[Unreleased]: https://github.com/levantlabs/pdksetup/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/levantlabs/pdksetup/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/levantlabs/pdksetup/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/levantlabs/pdksetup/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/levantlabs/pdksetup/releases/tag/v0.1.0

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pdksetup"
-version = "0.2.0"
+version = "0.3.0"
 description = "CLI for installing and managing open-source Process Design Kits (PDKs) for IC design"
 readme = "README.md"
 requires-python = ">=3.11"
