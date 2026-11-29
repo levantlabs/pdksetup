@@ -112,8 +112,8 @@ def test_install_default_strategy_is_commit(mocker, tmp_path):
         return_value=MagicMock(returncode=0, stdout="abc1234\n"),
     )
     ref = CustomInstaller().install(
-        "asap5",
-        source_url="https://github.com/The-OpenROAD-Project-Attic/ASAP5",
+        "freepdk45",
+        source_url="https://github.com/mflowgen/freepdk-45nm",
         pdk_root=tmp_path,
     )
     assert ref == "abc1234"

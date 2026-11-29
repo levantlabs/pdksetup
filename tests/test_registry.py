@@ -5,7 +5,7 @@ FABRICATABLE = {
     "sky130", "gf180mcu", "ihp_sg13g2",
     "sky90fd", "icsprout55", "icps_minifab", "siepic_ebeam",
 }
-SIMULATION_ONLY = {"asap7", "asap5", "freepdk45"}
+SIMULATION_ONLY = {"asap7", "freepdk45"}
 
 
 def test_registry_has_all_fabricatable_pdks():
@@ -49,7 +49,6 @@ def test_install_strategies():
         "icsprout55",
         "icps_minifab",
         "siepic_ebeam",
-        "asap5",
         "freepdk45",
     ):
         assert by_name[name].install_strategy == "custom"
@@ -200,3 +199,9 @@ def test_osdi_pdks_require_ngspice_44():
     for name in ("ihp_sg13g2", "asap7"):
         mins = {tool: v for tool, v, _ in by_name[name].runtime_tool_min_versions}
         assert mins.get("ngspice") == 44, name
+
+
+def test_asap5_is_not_offered():
+    """Removed in 0.3.2: its upstream is unmaintained, it has no open layout
+    views, and the registry URL never existed (so no install could succeed)."""
+    assert "asap5" not in {p.name for p in REGISTRY}

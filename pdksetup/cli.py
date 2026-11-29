@@ -335,7 +335,7 @@ def main(ctx: click.Context, pdk_root: str | None, config_path: str | None) -> N
 @click.option(
     "--include-simulation",
     is_flag=True,
-    help="Include simulation-only PDKs (ASAP7, ASAP5, FreePDK45) when using --all.",
+    help="Include simulation-only PDKs (ASAP7, FreePDK45) when using --all.",
 )
 @click.option(
     "--version",

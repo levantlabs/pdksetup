@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- **ASAP5.** Its registry URL (`The-OpenROAD-Project-Attic/ASAP5`) never existed, so `pdk install asap5` could not succeed in any release. The URL was a pdksetup error; the real repo is `The-OpenROAD-Project/asap5`. Upstream has been unmaintained since 2023, and it ships only HSPICE model cards and Cadence views, with no LEF, Liberty, GDS or DRC for open tools. Its models do simulate in ngspice and reproduce the ASAP5 paper's device table, so it may return later as a simulation-only kit.
+
 ## [0.3.1] - 2026-11-28
 
 ### Added

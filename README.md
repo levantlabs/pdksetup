@@ -1,6 +1,6 @@
 # PDK Setup
 
-A CLI tool for installing and managing 10 open-source Process Design Kits (PDKs): 7 fabricatable PDKs (which can produce real silicon) plus 3 simulation-only / predictive PDKs (for flow development, PPA studies, and education).
+A CLI tool for installing and managing 9 open-source Process Design Kits (PDKs): 7 fabricatable PDKs (which can produce real silicon) plus 2 simulation-only / predictive PDKs (for flow development, PPA studies, and education).
 
 ## Quick Start
 
@@ -15,7 +15,7 @@ pdk install --all
 
 **Development:** clone the repo, then run `pip install -e ".[dev]"` and `pytest`.
 
-**Recommended for SKY130, GF180MCU, and IHP SG13G2:** Use [IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS), a Docker image that ships all three with their full EDA tool stacks pre-installed. This tool complements it by covering the remaining PDKs and providing unified status/update commands across all ten (seven fabricatable plus three simulation-only).
+**Recommended for SKY130, GF180MCU, and IHP SG13G2:** Use [IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS), a Docker image that ships all three with their full EDA tool stacks pre-installed. This tool complements it by covering the remaining PDKs and providing unified status/update commands across all nine (seven fabricatable plus two simulation-only).
 
 ---
 
@@ -152,13 +152,6 @@ These are flagged `SIMULATION` in `pdk status`. They're **excluded** from `pdk i
 <a id="asap7-licences"></a>
 **ASAP7 licences.** ASAP7 PDK and cell libraries: BSD-3-Clause (© 2020 L. T. Clark, V. Vashishtha, Arizona State University). IIC-OSIC-TOOLS recipe and overlay: Apache-2.0 (H. Pretl, JKU). ASAP7_for_KLayout: BSD-2-Clause. OpenROAD-flow-scripts files: see `libs.tech/librelane/common/LICENSE.orfs`. **BSIM-CMG 107.0.0** (compiled on your machine from CedarEDA/CMC.jl): © 2012 Regents of the University of California, royalty-free with conditions. No charge for the UC code itself. Acknowledge UC in documentation of products based on it. Obey U.S. export rules. Reproduce its copyright notices. The full text is in `$PDK_ROOT/asap7/libs.tech/verilog-a/bsimcmg/`. BSIM-CMG was developed by the BSIM Group at the University of California, Berkeley (Prof. Chenming Hu). This summary is not legal advice.
 
-#### ASAP5 — 5nm FinFET predictive 🧪 SIMULATION
-- **Source:** https://github.com/The-OpenROAD-Project-Attic/ASAP5
-- **Maintainer:** Arizona State University
-- **Runtime tools:** klayout, openroad, yosys
-- **License:** BSD-3-Clause
-- **Notes:** Follow-on to ASAP7 at 5nm. Less broadly used than ASAP7; "attic" repo status.
-
 #### FreePDK45 — 45nm Bulk CMOS predictive 🧪 SIMULATION
 - **Source:** https://github.com/mflowgen/freepdk-45nm
 - **Maintainer:** mflowgen repackage of NCSU FreePDK45
@@ -188,7 +181,7 @@ Install a PDK, or install many with `--all`.
 
 | Option | Description |
 |---|---|
-| `--all` | Install every **fabricatable** PDK in the registry. Simulation-only PDKs (ASAP7, ASAP5, FreePDK45) are excluded unless `--include-simulation` is also passed |
+| `--all` | Install every **fabricatable** PDK in the registry. Simulation-only PDKs (ASAP7, FreePDK45) are excluded unless `--include-simulation` is also passed |
 | `--skip-experimental` | With `--all`, skip SKY90FD and ICsprout 55nm |
 | `--include-simulation` | With `--all`, also install simulation-only PDKs |
 | `--version TEXT` | Pin a specific version: a volare version for sky130/gf180mcu, or an IIC-OSIC-TOOLS commit or branch for asap7. Errors if combined with any other PDK |
@@ -201,7 +194,7 @@ pdk install sky130 --version 0.0.486              # pin a version (volare)
 pdk install asap7 --version next_release          # asap7 from the IIC branch head
 pdk install --all                                 # all fabricatable PDKs (7 total)
 pdk install --all --skip-experimental             # stable fabricatable only
-pdk install --all --include-simulation            # fabricatable + ASAP7/ASAP5/FreePDK45
+pdk install --all --include-simulation            # fabricatable + ASAP7/FreePDK45
 pdk install --all --skip-experimental --include-simulation   # stable fab + simulation
 pdk install sky130 --pdk-root /opt/pdks           # install into a different root
 ```
@@ -222,7 +215,7 @@ Volare-managed PDKs (sky130, gf180mcu) are refused — volare owns those files; 
 Show installation status for every known PDK, or for one specific PDK. Experimental PDKs are flagged in a separate column.
 
 ```bash
-pdk status                # table of all 10 PDKs (fabricatable + simulation)
+pdk status                # table of all 9 PDKs (fabricatable + simulation)
 pdk status sky130         # just one row
 ```
 
@@ -355,13 +348,13 @@ Fabricatable PDKs:
 
 Simulation-only PDKs:
 
-| Tool | asap7 | asap5 | freepdk45 |
-|---|---|---|---|
-| KLayout | ✓ | ✓ | ✓ |
-| ngspice | ✓ (≥ 44) | — | ✓ |
-| Xyce | ✓ | — | — |
-| OpenROAD | ✓ (primary) | ✓ (primary) | ✓ |
-| Yosys | ✓ | ✓ | ✓ |
+| Tool | asap7 | freepdk45 |
+|---|---|---|
+| KLayout | ✓ | ✓ |
+| ngspice | ✓ (≥ 44) | ✓ |
+| Xyce | ✓ | — |
+| OpenROAD | ✓ (primary) | ✓ |
+| Yosys | ✓ | ✓ |
 
 ---
 

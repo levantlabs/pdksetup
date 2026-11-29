@@ -4,7 +4,7 @@ Architecture and design notes for `pdksetup`. Implementation lives under `pdkset
 
 ## Goal
 
-A Python CLI tool (`pdk`) that downloads, installs, and manages open-source Process Design Kits for IC design flows. Covers 10 PDKs total: 7 fabricatable (two flagged experimental) and 3 simulation-only / predictive.
+A Python CLI tool (`pdk`) that downloads, installs, and manages open-source Process Design Kits for IC design flows. Covers 9 PDKs total: 7 fabricatable (two flagged experimental) and 2 simulation-only / predictive.
 
 ---
 
@@ -20,7 +20,6 @@ A Python CLI tool (`pdk`) that downloads, installs, and manages open-source Proc
 | icps_minifab | 5–6µm | SOI CMOS (1-metal) | Custom | Stable |
 | siepic_ebeam | — | Silicon photonics | Custom | Stable |
 | asap7 | 7nm | FinFET predictive | IIC recipe | **Simulation only** |
-| asap5 | 5nm | FinFET predictive | Custom | **Simulation only** |
 | freepdk45 | 45nm | Bulk predictive | Custom | **Simulation only** |
 
 Each registry entry includes: name, display_name, node, technology, foundry, source URL, install strategy, version source, runtime tool requirements, license, and optional `experimental` and `fabricatable` flags. `fabricatable=False` marks simulation-only / predictive PDKs that can run digital/analog flows but not produce real silicon.
@@ -182,7 +181,7 @@ Every install runs in a temp directory (`$PDK_ROOT/.pdksetup_tmp_*`) created by 
 - **`github_tag`** (ihp_sg13g2, sky90fd) — query GitHub tags API, return the first tag.
 - **`github_release`** (icsprout55) — query GitHub `/releases/latest`; fall back to tags on 404.
 - **`iic_recipe`** (asap7) — compare a content fingerprint of the recipe on the configured branch (see below) with the one recorded at install. Uses five GitHub API calls.
-- **`github_commit`** (icps_minifab, siepic_ebeam, asap5, freepdk45) — query repo metadata for the default branch, then fetch the latest commit on that branch. Returns the 8-char short SHA, matching what `installers/custom.py` records via `git rev-parse --short HEAD`.
+- **`github_commit`** (icps_minifab, siepic_ebeam, freepdk45) — query repo metadata for the default branch, then fetch the latest commit on that branch. Returns the 8-char short SHA, matching what `installers/custom.py` records via `git rev-parse --short HEAD`.
 
 Installed versions are read from `$PDK_ROOT/.pdksetup/state.json`, written by every install. HTTP errors (rate limits, timeouts, 404s) degrade per-PDK — one failed lookup does not abort the sweep.
 

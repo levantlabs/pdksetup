@@ -802,7 +802,6 @@ def test_install_all_excludes_simulation_by_default(mocker, tmp_path):
         c.args[0] for c in mock_custom.return_value.install.call_args_list
     ]
     assert "asap7" not in installed_custom
-    assert "asap5" not in installed_custom
     assert "freepdk45" not in installed_custom
     # fabricatable customs still go through
     assert "icps_minifab" in installed_custom
@@ -827,7 +826,6 @@ def test_install_all_with_include_simulation_includes_sim_pdks(mocker, tmp_path)
     ]
     installed_iic = [c.args[0] for c in mock_iic.return_value.install.call_args_list]
     assert "asap7" in installed_iic
-    assert "asap5" in installed_custom
     assert "freepdk45" in installed_custom
 
 
@@ -843,7 +841,7 @@ def test_status_flags_simulation_pdks(mocker, tmp_path):
 
 
 def test_install_single_simulation_pdk_works_without_flag(mocker, tmp_path):
-    """`pdk install asap5` (single arg) should work — the flag only gates --all."""
+    """`pdk install freepdk45` (single arg) should work — the flag only gates --all."""
     mocker.patch(
         "pdksetup.cli.Config.load",
         return_value=mocker.Mock(pdk_root=tmp_path, volare_root=tmp_path / ".volare"),
@@ -851,7 +849,7 @@ def test_install_single_simulation_pdk_works_without_flag(mocker, tmp_path):
     mock_custom = mocker.patch("pdksetup.cli.CustomInstaller")
     mocker.patch("pdksetup.cli.State")
     mock_custom.return_value.install.return_value = "sha"
-    result = CliRunner().invoke(main, ["install", "asap5"])
+    result = CliRunner().invoke(main, ["install", "freepdk45"])
     assert result.exit_code == 0, result.output
     assert mock_custom.return_value.install.called
 
