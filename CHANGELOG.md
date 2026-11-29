@@ -7,11 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-28
+
 ### Added
 - `examples/asap7_nmos_check.sp`: an ASAP7 install check that simulates one `nmos_rvt` and should give 37.8 µA per fin, against 37.85 µA in the ASAP7 paper. The README's ASAP7 section shows how to run it.
 - Release privacy scan (`scripts/scan_release.py`). It looks for secrets, personal identity, private names and AI attribution in files, history and tags. It runs in a tracked pre-push hook (`.githooks/pre-push`), in CI on every push and pull request (`privacy` workflow), and on the built sdist and wheel before upload. Private configuration stays in a gitignored `.release-remote` file and in repository secrets. See CONTRIBUTING.md.
 - The `publish` workflow now runs the full test matrix and the privacy scan on the release tag before building.
 - `publish` GitHub Actions workflow. It builds from a release tag, checks that the tag matches the package version, runs `twine check --strict`, and uploads with PyPI trusted publishing (no stored token). Creating a GitHub Release publishes to PyPI, and a manual run publishes any tag to TestPyPI or PyPI.
+
+### Changed
+- pdksetup is on PyPI. The README quick start now installs it with `pipx install pdksetup` (or `pip install pdksetup`), and the editable install from a clone moved to a development note.
 
 ### Fixed
 - Building the package no longer fails when another top-level directory (such as a local PDK test root) sits next to `pdksetup/` in the checkout.
@@ -55,7 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Graceful HTTP failure for `check-updates` (per-PDK degradation, not abort).
 - 96 pytest tests covering the registry, config, state, updater, installers, and CLI.
 
-[Unreleased]: https://github.com/levantlabs/pdksetup/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/levantlabs/pdksetup/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/levantlabs/pdksetup/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/levantlabs/pdksetup/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/levantlabs/pdksetup/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/levantlabs/pdksetup/releases/tag/v0.1.0
