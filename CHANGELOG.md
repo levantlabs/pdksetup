@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-11-28
+
 ### Removed
 - **ASAP5.** Its registry URL (`The-OpenROAD-Project-Attic/ASAP5`) never existed, so `pdk install asap5` could not succeed in any release. The URL was a pdksetup error; the real repo is `The-OpenROAD-Project/asap5`. Upstream has been unmaintained since 2023, and it ships only HSPICE model cards and Cadence views, with no LEF, Liberty, GDS or DRC for open tools. Its models do simulate in ngspice and reproduce the ASAP5 paper's device table, so it may return later as a simulation-only kit.
 
@@ -63,7 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Graceful HTTP failure for `check-updates` (per-PDK degradation, not abort).
 - 96 pytest tests covering the registry, config, state, updater, installers, and CLI.
 
-[Unreleased]: https://github.com/levantlabs/pdksetup/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/levantlabs/pdksetup/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/levantlabs/pdksetup/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/levantlabs/pdksetup/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/levantlabs/pdksetup/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/levantlabs/pdksetup/compare/v0.1.0...v0.2.0
